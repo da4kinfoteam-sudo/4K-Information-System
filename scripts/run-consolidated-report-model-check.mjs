@@ -78,7 +78,7 @@ try {
     check('LOD includes assessed IPOs without linked funding records', () => {
         const overview = report.slides.find(slide => slide.key === 'lod-overview');
         assert.equal(overview.metrics.find(metric => metric.label === 'High-Performing IPOs').value, '1');
-        assert(report.slides.find(slide => slide.key === 'lod-records').table.rows.some(row => row.includes('Assessed Without A DCF Link')));
+        assert.equal(overview.metrics.find(metric => metric.label === 'Assessed IPOs').value, '1');
     });
     check('financial precision uses actual confirmed amounts', () => {
         const amounts = report.slides.find(slide => slide.key === 'financial-snapshot').metrics.map(metric => metric.value);
@@ -104,27 +104,28 @@ try {
     });
     check('PIMME missing is unavailable and a real zero remains zero', () => {
         const zero = build(context, { ...data, gadAssessments: [{ ...assessment, total_score: 0 }] });
-        const rows = zero.slides.find(slide => slide.key === 'gad-attribution-2026').table.rows;
-        assert.equal(rows.find(row => row[0] === 'RPMO 1')[1], '0');
-        const missing = report.slides.find(slide => slide.key === 'gad-attribution-2026').table.rows.find(row => row[0] === 'RPMO 2');
-        assert.equal(missing[1], 'For Assessment');
-        assert.equal(missing.at(-1), 'Not Available');
+        assert.equal(zero.slides.find(slide => slide.key === 'gad-assessment-2026').metrics.find(metric => metric.label === 'Average PIMME Score').value, '0 / 20');
+        assert.match(zero.slides.find(slide => slide.key === 'gad-attribution-2026').metrics.find(metric => metric.label === 'Attributed Obligations').value, /0\.00/);
+        const missing = build(context, { ...data, gadAssessments: [] });
+        assert.equal(missing.slides.find(slide => slide.key === 'gad-assessment-2026').metrics.find(metric => metric.label === 'Average PIMME Score').value, 'Not Available');
+        assert.equal(missing.slides.find(slide => slide.key === 'gad-attribution-2026').metrics.find(metric => metric.label === 'Attributed Obligations').value, 'Not Available');
     });
     check('multiple Fund Years produce distinct GAD annual blocks', () => {
         const multi = build(capture({ ...options, scope: { ...scope, years: selected(['2025', '2026']) } }), data);
         assert(multi.slides.some(slide => slide.key === 'gad-attribution-2025'));
         assert(multi.slides.some(slide => slide.key === 'gad-attribution-2026'));
     });
-    check('inclusion counts retain missing versus zero and count each parent once', () => {
-        const candidate = build(context, { ...data, sources: { ...loaded, subprojects: [{ ...loaded.subprojects[0], actualPWD: 0, actualYouth: 7 }] } });
-        const rows = candidate.slides.find(slide => slide.key === 'gad-inclusion-2026').table.rows;
-        assert.deepEqual(rows.find(row => row[0] === 'PWD').slice(1, 3), ['0', 1]);
-        assert.deepEqual(rows.find(row => row[0] === 'Youth').slice(1, 3), ['7', 1]);
-        assert.deepEqual(rows.find(row => row[0] === 'Muslim').slice(1, 3), ['Not Reported', 0]);
+    check('overview exports only cards and charts, without detailed tables or duplicate summaries', () => {
+        assert.equal(report.overviewOnly, true);
+        assert.equal(report.slides.length, 17);
+        assert(report.slides.every(slide => !slide.table && slide.layout !== 'table'));
+        for (const key of ['highlights', 'physical-periods', 'physical-monitoring', 'gad-membership-2026', 'gad-physical-2026', 'gad-inclusion-2026', 'lod-records', 'lod-monitoring', 'fpi-commodities', 'fpi-markets', 'scad-registry', 'takeaways']) assert(!report.slides.some(slide => slide.key === key), key);
     });
-    check('all monitoring rows survive beyond the old seventeen-row cap', () => {
+    check('large monitoring registries change summary counts but never grow the deck', () => {
         const candidate = build(context, { ...data, lod: { ...emptyLod, ipos: Array.from({ length: 57 }, (_, i) => ({ ...ipo, id: 1000 + i, name: `IPO ${i + 1}` })) } });
-        assert.equal(candidate.slides.find(slide => slide.key === 'lod-records').table.rows.length, 57);
+        assert.equal(candidate.slides.length, report.slides.length);
+        assert.equal(candidate.slides.find(slide => slide.key === 'lod-overview').metrics.find(metric => metric.label === 'For Assessment').value, '57');
+        assert(!JSON.stringify(candidate.slides).includes('IPO 57'));
     });
     check('context labels and filenames do not use sample regional details', () => {
         assert(!/Cagayan Valley|Ueshima|AGYAMAN/.test(JSON.stringify(report)));

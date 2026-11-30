@@ -1,6 +1,6 @@
 # Consolidated Dashboard Report And Private PDF Conversion
 
-Status: local implementation; no deployment, converter provisioning or production configuration performed.
+Status: PowerPoint exports use overview-only content and the official UI logo. See the release catalog for the version. Private PDF remains undeployed/unconfigured.
 
 ## Report Contract
 
@@ -8,9 +8,11 @@ Physical, Financial, GAD, IPO LOD and FPI invoke one Download Report dialog. The
 
 `consolidatedReportLoader.ts` obtains bounded funding/OU/source cohorts, their parent-ID-scoped ledgers and authorized independent assessment data. `dashboardReportSources.ts` preserves App's central-over-embedded actual precedence. The five dashboard models are extracted from their original calculations and shared by both UI and exporter. Physical/Financial actual-year differences remain unchanged. Multi-FY GAD uses separate annual blocks, never a fabricated combined membership total.
 
-LOD and GAD are separately permission-scoped. LOD assessments do not inherit funding constraints. FPI market income retains the current partner/agreement scope, with a visible qualification; it is not falsely labeled as independently Fund Source/Tier/Type-classified income. Current membership and SCAD flags are not historical snapshots. Unsupported collaboration narratives are omitted, as approved. Optional inclusion counts distinguish missing values from reported zero and never add overlapping groups as unique people.
+LOD and GAD are separately permission-scoped. LOD assessments do not inherit funding constraints. FPI market income retains the current partner/agreement scope, with a visible qualification; it is not falsely labeled as independently Fund Source/Tier/Type-classified income. Current membership is not a historical snapshot. Unsupported collaboration narratives are omitted, as approved.
 
-The PPTX renderer rebuilds the user-provided image-only reference using native text, tables and charts. No business screenshots are embedded. Static branding crops are committed in `public/report-template`. It uses the same existing PptxGenJS version, now pinned and lazy-loaded from the application bundle rather than a blocking global CDN script. Complete rows and dense charts receive readable continuations. Financial display is two-decimal, while chart workbooks retain exact source values.
+The report is an overview of cards and charts, not a detailed table export. Per-OU/per-IPO monitoring, membership, inclusion, commodity, market and SCAD tables are omitted, including table repeats beside charts. GAD attribution uses the existing dashboard aggregate summary cards; missing PIMME stays unavailable rather than zero. Redundant highlights/takeaways and repeated financial-value charts are removed. A normal single-Fund-Year report has 17 slides; additional distinct GAD annual cohorts remain separate rather than silently combined.
+
+The PPTX renderer rebuilds the reference using native editable text/cards/charts, without business screenshots. Every header, cover and closing uses the unchanged official UI `/assets/4klogo.png`, not the unused white reference crop. Only the unlettered header motif comes from `public/report-template`. Overview charts never append detailed category-key tables; long plotted labels use ellipses while full labels and exact values remain in editable chart workbooks. It uses the existing pinned lazy-loaded PptxGenJS version. Financial display stays two-decimal with full-precision source values. Generic renderer table compatibility remains separately tested, but cannot be used in overview-mode reports.
 
 ## Private Endpoint
 

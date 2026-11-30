@@ -72,6 +72,22 @@ try {
     const strings = parsedSlides.flatMap(item => nodes(item.tree, 'a:t').map(contents));
     const tableCells = parsedSlides.flatMap(item => nodes(item.tree, 'a:tc').map(cell => nodes(cell, 'a:t').map(contents).join('')));
     const allText = strings.join('\n');
+    await check('every slide uses the unchanged official UI logo, not the white reference crop', async () => {
+        const logo = await readFile(path.join(root, 'public/assets/4klogo.png'));
+        const oldBrand = await readFile(path.join(root, 'public/report-template/header-brand.jpg'));
+        const officialMedia = new Set();
+        for (const name of Object.keys(zip.files).filter(name => name.startsWith('ppt/media/') && !zip.files[name].dir)) {
+            const bytes = await zip.file(name).async('nodebuffer');
+            if (bytes.equals(logo)) officialMedia.add(name);
+            assert(!bytes.equals(oldBrand), 'Reference white logo must not enter the deck');
+        }
+        assert(officialMedia.size > 0);
+        for (const item of parsedSlides) {
+            const relPath = item.name.replace('ppt/slides/', 'ppt/slides/_rels/') + '.rels';
+            const rels = nodes(parse(await zip.file(relPath).async('string')), 'Relationship');
+            assert(rels.some(rel => officialMedia.has(path.posix.normalize(path.posix.join('ppt/slides', rel.attrs.Target)))), item.name);
+        }
+    });
     await check('returns a PowerPoint Blob without DOM/download access and does not mutate input', () => {
         assert.equal(blob.type, 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
         assert.equal(JSON.stringify(report), frozen);
@@ -193,6 +209,21 @@ try {
                 assert(a.x + a.w <= b.x + 2 || b.x + b.w <= a.x + 2 || a.y + a.h <= b.y + 2 || b.y + b.h <= a.y + 2, `Overlapping evidence frames: ${page.name}`);
             }
         }
+    });
+    await check('overview charts retain source labels without creating category-key tables', async () => {
+        const overview = await buildConsolidatedReportPowerPoint({ ...report, overviewOnly: true, slides: [slides.find(slide => slide.key === 'dense')] });
+        const overviewZip = await JSZip.loadAsync(await overview.arrayBuffer());
+        const names = Object.keys(overviewZip.files).filter(name => /^ppt\/slides\/slide\d+\.xml$/.test(name));
+        for (const name of names) assert(!(await overviewZip.file(name).async('string')).includes('<a:tbl>'));
+        const workbooks = Object.keys(overviewZip.files).filter(name => /^ppt\/embeddings\/.*\.xlsx$/.test(name));
+        const labels = [];
+        for (const name of workbooks) {
+            const workbook = new ExcelJS.Workbook();
+            await workbook.xlsx.load(await overviewZip.file(name).async('nodebuffer'));
+            workbook.getWorksheet('Full Source Labels')?.eachRow((row, index) => { if (index > 1) labels.push(row.getCell(2).value); });
+        }
+        for (const category of slides.find(slide => slide.key === 'dense').charts[0].categories) assert(labels.includes(category));
+        await assert.rejects(() => buildConsolidatedReportPowerPoint({ ...report, overviewOnly: true }), /must not contain detailed tables/);
     });
     await check('invalid charts and impossible data fail visibly instead of inventing zeros', async () => {
         const invalid = { ...report, slides: [{ ...slides[7], charts: [{ ...chart('line'), series: [{ name: 'Invalid', values: [NaN] }] }] }] };

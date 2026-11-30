@@ -8,7 +8,7 @@ const C = { green: '0D5035', medium: '207846', gold: 'F2AF00', pale: 'EBF4ED', i
 const BODY_FONT = 'Arial', TITLE_FONT = 'Georgia';
 type Slide = ReturnType<PptxGenJS['addSlide']>;
 type Box = { x: number; y: number; w: number; h: number };
-type Assets = { motif: string; brand: string; logo: string };
+type Assets = { motif: string; logo: string };
 type TableFragment = { cells: string[]; height: number; sourceRow: number; continued: boolean };
 type ChartSource = { chart: ReportChart; offset: number; alias: boolean; plotLabels: string[] };
 
@@ -59,7 +59,8 @@ function header(pptx: PptxGenJS, source: ReportSlide, assets: Assets, continuati
     const slide = pptx.addSlide();
     slide.background = { color: 'FFFFFF' };
     slide.addImage({ data: assets.motif, x: 0, y: 0, w: W, h: 0.75 });
-    slide.addImage({ data: assets.brand, x: 0.02, y: 0.01, w: 0.73, h: 0.73 });
+    slide.addShape(pptx.ShapeType.rect, { x: 0.02, y: 0.01, w: 0.73, h: 0.73, line: { transparency: 100 }, fill: { color: 'FFFFFF' } });
+    slide.addImage({ data: assets.logo, x: 0.055, y: 0.045, w: 0.66, h: 0.66 });
     slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0.75, w: W, h: 0.035, line: { transparency: 100 }, fill: { color: C.gold } });
     const section = text(source.section).toUpperCase();
     const sectionLines = wrap(section, W - 1.1, 25);
@@ -200,7 +201,7 @@ function needsChartKey(chart: ReportChart) {
     return chart.categories.some(category => text(category).length > 42) || chart.categories.length > 16 || chart.categories.length > 6 && chart.categories.some(category => text(category).length > 24) || chart.type === 'doughnut' && chart.categories.length > 6;
 }
 
-function addChart(slide: Slide, chart: ReportChart, box: Box, categoryOffset: number, sources: ChartSource[]) {
+function addChart(slide: Slide, chart: ReportChart, box: Box, categoryOffset: number, sources: ChartSource[], overviewOnly = false) {
     const titleLines = wrap(`${chart.title}${chart.unit ? ` (${chart.unit})` : ''}`, box.w, 15);
     const titleH = titleLines.length * 0.26;
     label(slide, titleLines.join('\n'), { x: box.x, y: box.y, w: box.w, h: titleH }, { fontFace: TITLE_FONT, fontSize: 15, color: C.green, align: 'center' });
@@ -218,8 +219,11 @@ function addChart(slide: Slide, chart: ReportChart, box: Box, categoryOffset: nu
     const chartH = box.h - titleH - legendH - 0.16;
     if (chartH < 1.65) throw new Error(`Chart "${chart.title}" needs a larger slide area.`);
     const colors = [C.medium, C.gold, '9FC5AA', '526B63', '8B5D39', '68A7AC', 'AF808D', 'CFCA7B', '426E99', '935F83'];
-    const alias = needsChartKey(chart);
-    const categories = chart.categories.map((category, index) => alias ? String(categoryOffset + index + 1) : text(category).length > 16 && chart.type !== 'doughnut' ? wrap(category, Math.max(1.2, box.w / chart.categories.length - 0.12), 11).join('\n') : text(category));
+    const alias = !overviewOnly && needsChartKey(chart);
+    const categories = chart.categories.map((category, index) => {
+        const visible = overviewOnly && text(category).length > 42 ? `${text(category).slice(0, 39)}...` : text(category);
+        return alias ? String(categoryOffset + index + 1) : visible.length > 16 && chart.type !== 'doughnut' ? wrap(visible, Math.max(1.2, box.w / chart.categories.length - 0.12), 11).join('\n') : visible;
+    });
     const values = chart.series.flatMap(series => series.values);
     if (chart.type === 'doughnut' && values.every(value => value === 0)) {
         label(slide, 'No recorded values', { x: box.x, y: box.y + titleH + 0.3, w: box.w, h: 0.4 }, { align: 'center', color: C.muted });
@@ -299,7 +303,8 @@ async function compatibleBlob(blob: Blob, sources: ChartSource[]): Promise<Blob>
 /** Pure artifact boundary: consumes the caller's frozen model; never queries or downloads. */
 export async function buildConsolidatedReportPowerPoint(report: ConsolidatedDashboardReport): Promise<Blob> {
     if (!report.slides.length) throw new Error('The consolidated report has no slides.');
-    const assets: Assets = { motif: await assetData('report-template/header-motif.jpg'), brand: await assetData('report-template/header-brand.jpg'), logo: await assetData('assets/4klogo.png') };
+    if (report.overviewOnly && report.slides.some(slide => slide.table || slide.layout === 'table')) throw new Error('Overview reports must not contain detailed tables.');
+    const assets: Assets = { motif: await assetData('report-template/header-motif.jpg'), logo: await assetData('assets/4klogo.png') };
     const pptx = new PptxGenJS();
     pptx.layout = 'LAYOUT_WIDE';
     pptx.author = '4K Information System';
@@ -339,7 +344,7 @@ export async function buildConsolidatedReportPowerPoint(report: ConsolidatedDash
             continue;
         }
         const remainingMetrics = [...source.metrics || []];
-        const columns = source.layout === 'scorecard' ? 2 : source.layout === 'overview' ? 4 : 3;
+        const columns = source.layout === 'scorecard' ? 2 : source.layout === 'overview' ? report.overviewOnly && remainingMetrics.length === 5 ? 5 : 4 : 3;
         const metricWidth = (W - M * 2 - 0.2 * (columns - 1)) / columns;
         while (remainingMetrics.length) {
             const row = remainingMetrics.splice(0, columns), height = Math.max(...row.map(value => metricHeight(value, metricWidth, true))) + 0.2;
@@ -348,7 +353,7 @@ export async function buildConsolidatedReportPowerPoint(report: ConsolidatedDash
             y += metrics(pptx, page.slide, row, { x: M, y, w: W - M * 2, h: height }, columns, source.layout === 'overview' || source.layout === 'financial');
         }
         const parts = (source.charts || []).flatMap(chart => chartParts(chart));
-        const chartKeys = (source.charts || []).filter(chart => needsChartKey(chart));
+        const chartKeys = report.overviewOnly ? [] : (source.charts || []).filter(chart => needsChartKey(chart));
         let tablePlaced = false;
         const renderTable = (table: ReportTable, firstBox?: Box) => {
             const panels = columnPanels(table, firstBox?.w || W - 2 * M);
@@ -386,14 +391,15 @@ export async function buildConsolidatedReportPowerPoint(report: ConsolidatedDash
             if (page.bottom - y < 2.8) { page = next(); y = page.top; }
             if (source.table && source.table.columns.length <= 5 && parts.length === 1 && page.bottom - y >= 3.2) {
                 const chartBox = { x: M, y, w: 6.05, h: page.bottom - y };
-                addChart(page.slide, parts[0].part, chartBox, parts[0].offset, chartSources);
+                addChart(page.slide, parts[0].part, chartBox, parts[0].offset, chartSources, report.overviewOnly);
                 renderTable(source.table, { x: 6.9, y, w: W - 6.9 - M, h: page.bottom - y });
                 tablePlaced = true;
             } else {
-                for (let start = 0; start < parts.length; start += 2) {
+                const chartsPerRow = report.overviewOnly && parts.length === 3 && parts.every(({ part }) => part.type === 'doughnut' && part.categories.length <= 2) ? 3 : 2;
+                for (let start = 0; start < parts.length; start += chartsPerRow) {
                     if (start) { page = next(); y = page.top; }
-                    const batch = parts.slice(start, start + 2), width = (W - 2 * M - (batch.length - 1) * 0.3) / batch.length;
-                    batch.forEach(({ part, offset }, index) => addChart(page.slide, part, { x: M + index * (width + 0.3), y, w: width, h: page.bottom - y }, offset, chartSources));
+                    const batch = parts.slice(start, start + chartsPerRow), width = (W - 2 * M - (batch.length - 1) * 0.3) / batch.length;
+                    batch.forEach(({ part, offset }, index) => addChart(page.slide, part, { x: M + index * (width + 0.3), y, w: width, h: page.bottom - y }, offset, chartSources, report.overviewOnly));
                 }
                 y = page.bottom;
             }
@@ -406,7 +412,8 @@ export async function buildConsolidatedReportPowerPoint(report: ConsolidatedDash
             renderTable({ title: `${chart.title} - category key`, columns: [{ label: 'Category', width: 1 }, { label: 'Description', width: 5 }, ...chart.series.map(series => ({ label: series.name, width: 2 }))], rows: chart.categories.map((category, index) => [index + 1, category, ...chart.series.map(series => chart.unit === 'PHP' ? series.values[index].toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : series.values[index])]) });
         }
         if (!hasEvidence && source.notes?.length) {
-            renderTable({ columns: [{ label: source.section }], rows: source.notes.map(note => [note]) }, { x: M, y, w: W - 2 * M, h: page.bottom - y });
+            if (report.overviewOnly) label(page.slide, source.notes.join('\n'), { x: M, y, w: W - 2 * M, h: page.bottom - y }, { fontSize: 16 });
+            else renderTable({ columns: [{ label: source.section }], rows: source.notes.map(note => [note]) }, { x: M, y, w: W - 2 * M, h: page.bottom - y });
         }
     }
     pages.forEach((slide, index) => {
