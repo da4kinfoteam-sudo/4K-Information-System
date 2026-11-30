@@ -9,7 +9,7 @@
       "kind": "fix",
       "title": "Concise dashboard reports and official logo correction",
       "releaseDate": "2026-11-30",
-      "pr": null,
+      "pr": 110,
       "sections": {
         "Fixed": [
           "Dashboard presentations now contain overview cards and charts without detailed table pages or duplicate summaries.",
