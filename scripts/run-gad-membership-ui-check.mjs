@@ -16,7 +16,7 @@ const mocks = {
         const hasAccess=(module)=>!window.fixture.denied?.includes(module);
         const getVisibilityScope=(module)=>window.fixture.scopes?.[module]||'All';
         export const useAuth=()=>({currentUser:user,hasAccess,getVisibilityScope});`,
-    'supabaseClient': `export const supabase={from(name){window.fixture.reads.push(name);const query={select(){return query},in(){return query},gte(){return query},lte(){return Promise.resolve({data:window.fixture.pimme||[],error:null})}};return query}};`,
+    'supabaseClient': `export const supabase={from(name){window.fixture.reads.push(name);const query={select(){return query},in(){return query},gte(){return query},lte(){return query},order(){return query},range(offset,end){return Promise.resolve({data:(window.fixture.pimme||[]).slice(offset,end+1),error:null})}};return query}};`,
     'lib/gadAttributionExcel': `export const downloadGadAttributionWorkbook=async(payload)=>{window.fixture.exports.push(payload)};`,
 };
 const harness = `import React,{useState,useEffect}from'react';import{createRoot}from'react-dom/client';

@@ -1,8 +1,28 @@
 {
   "schemaVersion": 1,
   "product": "4kis",
-  "currentReleaseId": "program-management-delete-timeout",
+  "currentReleaseId": "consolidated-dashboard-report",
   "releases": [
+    {
+      "id": "consolidated-dashboard-report",
+      "version": "1.10.0",
+      "kind": "feature",
+      "title": "Consolidated dashboard report export",
+      "releaseDate": "2026-11-30",
+      "pr": 109,
+      "sections": {
+        "Added": [
+          "Download Report combines Physical, Financial, GAD, IPO Level of Development and Farm Productivity and Income information into one editable PowerPoint.",
+          "Report downloads preserve applied funding and Operating Unit selections, with explicit Physical reporting month and PIMME/LOD assessment years."
+        ],
+        "Improved": [
+          "Reports follow the official presentation reference with editable text, tables and charts, complete continuation pages and consistent financial formatting.",
+          "All five dashboards use the same report preparation while retaining their existing calculations, permissions and independent assessment scope.",
+          "A private PDF conversion path is prepared; PDF remains unavailable until the private conversion service is configured and verified."
+        ],
+        "Affected Pages": ["Physical Dashboard", "Financial Dashboard", "GAD Dashboard", "IPO Level of Development Dashboard", "Farm Productivity and Income Dashboard", "System Information"]
+      }
+    },
     {
       "id": "program-management-delete-timeout",
       "version": "1.9.3",

@@ -33,89 +33,22 @@ import {
     XAxis,
     YAxis,
 } from 'recharts';
-import { IPO, LodAnswer, LodAssessment, LodChoice, LodLevelConfig, LodQuestion, LodQuestionnaireVersion, LodSection, ouToRegionMap } from '../../constants';
+import { IPO, ouToRegionMap } from '../../constants';
 import { supabase } from '../../supabaseClient';
 import { useAuth } from '../../contexts/AuthContext';
-import { parseLocation } from '../LocationPicker';
+import { buildLodDashboardModel, buildLodDashboardMetrics, EMPTY_LOD_DASHBOARD_DATA, type LodDashboardData, type LodDashboardRow, type ProgressionStatus, type SectionGapScore } from '../../lib/lodDashboardModel';
+import { loadLodDashboardData } from '../../lib/lodDashboardLoader';
 import { getLodEffectiveState } from '../../lib/lodScoring';
 import { subscribeToLodDataChanges } from '../../lib/lodDataSync';
-import {averageLodComponent,buildLodProgression,indexLodAssessments} from '../../lib/lodDashboard';
 import LodMonitoringSummary from './LodMonitoringSummary';
+import type { DashboardReportSettings } from '../../lib/consolidatedReportTypes';
 const regionToOu=new Map(Object.entries(ouToRegionMap).map(([ou,region])=>[region,ou]));
 
 interface IPOLevelDashboardProps {
     onSelectLodIpo?: (ipo: IPO, year?: number) => void;
+    onDownloadReport?: (settings?: DashboardReportSettings) => void;
 }
 
-type ProgressionStatus = 'Improved' | 'Maintained' | 'Declined' | 'New / No Baseline' | 'Needs Assessment' | 'Incomplete' | 'Dropped';
-
-interface ComponentScore {
-    weighted: number | null;
-    normalized: number | null;
-    percent: number | null;
-    weight: number;
-}
-
-interface QuestionGapScore {
-    id: number;
-    question: string;
-    averageScore: number | null;
-    maxScore: number;
-    gap: number | null;
-    answeredCount: number;
-    isBelowHalfWeight: boolean;
-}
-
-interface SectionGapScore {
-    id: number;
-    title: string;
-    averageScore: number | null;
-    weight: number;
-    gap: number | null;
-    answeredCount: number;
-    questions: QuestionGapScore[];
-}
-
-interface LodDashboardRow {
-    ipo: IPO;
-    region: string;
-    province: string;
-    currentAssessment: LodAssessment | null;
-    previousAssessment: LodAssessment | null;
-    currentLevel: number | null;
-    previousLevel: number | null;
-    change: number | null;
-    componentScores: Record<number, ComponentScore>;
-    previousComponentScores: Record<number, ComponentScore>;
-    status: ProgressionStatus;
-    isHighPerforming: boolean;
-    isAtRisk: boolean;
-    history: { year: number; level: number }[];
-    effectiveState: ReturnType<typeof getLodEffectiveState>;
-    questionnaireConfig: LodQuestionnaireVersion['config'];
-}
-
-interface LodDashboardData {
-    ipos: IPO[];
-    assessments: LodAssessment[];
-    answers: LodAnswer[];
-    questions: LodQuestion[];
-    choices: LodChoice[];
-    sections: LodSection[];
-    levelConfigs: LodLevelConfig[];
-    versions: LodQuestionnaireVersion[];
-}
-
-const EMPTY_DATA: LodDashboardData = {
-    ipos: [],
-    assessments: [],
-    answers: [],
-    questions: [],
-    choices: [],
-    sections: [],
-    levelConfigs: [],
-    versions: [],
-};
 
 const LEVEL_COLORS: Record<number, string> = {
     1: '#ef4444',
@@ -129,114 +62,6 @@ const FOR_ASSESSMENT_COLOR = '#94a3b8';
 const INCOMPLETE_COLOR = '#f59e0b';
 const DROPPED_COLOR = '#64748b';
 
-const LOD_DASHBOARD_PAGE_SIZE = 500;
-const LOD_DASHBOARD_ID_BATCH_SIZE = 100;
-const LOD_DASHBOARD_IPO_FIELDS = 'id,name,location,region';
-const LOD_DASHBOARD_ASSESSMENT_FIELDS = 'id,ipo_id,year,total_score,computed_level,manual_level,manual_override_reason,is_carried_over,is_dropped,is_complete,answered_question_count,required_question_count,questionnaire_version_id,carried_over_from_assessment_id,carried_over_from_year,carried_over_level,carried_over_total_score,assessed_by,assessor_name,updated_at';
-const LOD_DASHBOARD_ANSWER_FIELDS = 'id,assessment_id,question_id,choice_id,points_earned,remarks,actual_value,total_value,specific_answer_value,updated_at';
-const LOD_DASHBOARD_REFERENCE_FIELDS: Record<string, string> = {
-    lod_questions: 'id,section_id,text,code,description,weight,order,is_calculation_mode,actual_label,total_label,is_specific_answer_mode,specific_answer_label,created_at,is_active',
-    lod_choices: 'id,question_id,text,points,order,created_at,is_active',
-    lod_sections: 'id,title,code,order,weight,created_at,is_active',
-    lod_level_configs: 'id,level,min_score,max_score,updated_at',
-};
-
-const chunk = <T,>(items: T[], size: number) => Array.from(
-    { length: Math.ceil(items.length / size) },
-    (_, index) => items.slice(index * size, (index + 1) * size)
-);
-
-const fetchPagedLodIpos = async (region?: string): Promise<IPO[]> => {
-    if (!supabase) throw new Error('LOD data is unavailable because the database connection is not ready.');
-
-    const rows: IPO[] = [];
-    let offset = 0;
-    while (true) {
-        let query = supabase.from('ipos')
-            .select(LOD_DASHBOARD_IPO_FIELDS)
-            .order('id', { ascending: true });
-        if (region) query = query.eq('region', region);
-        const result = await query.range(offset, offset + LOD_DASHBOARD_PAGE_SIZE - 1);
-        if (result.error) throw result.error;
-
-        const page = (result.data || []) as IPO[];
-        rows.push(...page);
-        if (page.length < LOD_DASHBOARD_PAGE_SIZE) break;
-        offset += LOD_DASHBOARD_PAGE_SIZE;
-    }
-
-    return rows;
-};
-
-const fetchPagedLodAssessments = async (visibleIpoIds: number[]): Promise<LodAssessment[]> => {
-    if (!supabase) throw new Error('LOD data is unavailable because the database connection is not ready.');
-
-    const assessmentsById = new Map<number, LodAssessment>();
-    for (const ipoBatch of chunk(visibleIpoIds, LOD_DASHBOARD_ID_BATCH_SIZE)) {
-        let offset = 0;
-        while (true) {
-            const result = await supabase.from('lod_assessments')
-                .select(LOD_DASHBOARD_ASSESSMENT_FIELDS)
-                .in('ipo_id', ipoBatch)
-                .order('id', { ascending: true })
-                .range(offset, offset + LOD_DASHBOARD_PAGE_SIZE - 1);
-            if (result.error) throw result.error;
-
-            const page = (result.data || []) as LodAssessment[];
-            page.forEach(assessment => assessmentsById.set(Number(assessment.id), assessment));
-            if (page.length < LOD_DASHBOARD_PAGE_SIZE) break;
-            offset += LOD_DASHBOARD_PAGE_SIZE;
-        }
-    }
-
-    return Array.from(assessmentsById.values()).sort((left, right) => Number(left.id) - Number(right.id));
-};
-
-const fetchPagedLodAnswers = async (assessmentIds: number[]): Promise<LodAnswer[]> => {
-    if (!supabase || assessmentIds.length === 0) return [];
-
-    const answersById = new Map<number, LodAnswer>();
-    for (const assessmentBatch of chunk(assessmentIds, LOD_DASHBOARD_ID_BATCH_SIZE)) {
-        let offset = 0;
-        while (true) {
-            const result = await supabase.from('lod_answers')
-                .select(LOD_DASHBOARD_ANSWER_FIELDS)
-                .in('assessment_id', assessmentBatch)
-                .order('id', { ascending: true })
-                .range(offset, offset + LOD_DASHBOARD_PAGE_SIZE - 1);
-            if (result.error) throw result.error;
-
-            const page = (result.data || []) as LodAnswer[];
-            page.forEach(answer => answersById.set(Number(answer.id), answer));
-            if (page.length < LOD_DASHBOARD_PAGE_SIZE) break;
-            offset += LOD_DASHBOARD_PAGE_SIZE;
-        }
-    }
-
-    return Array.from(answersById.values());
-};
-
-const fetchPagedLodReferenceRows = async (tableName: string, fields: string, orderColumns: Array<{ column: string; ascending: boolean }> = [{ column: 'id', ascending: true }]) => {
-    if (!supabase) throw new Error('LOD data is unavailable because the database connection is not ready.');
-
-    const rows: any[] = [];
-    let offset = 0;
-    while (true) {
-        let query = supabase.from(tableName).select(fields);
-        orderColumns.forEach(order => {
-            query = query.order(order.column, { ascending: order.ascending });
-        });
-        const result = await query.range(offset, offset + LOD_DASHBOARD_PAGE_SIZE - 1);
-        if (result.error) throw result.error;
-
-        const page = result.data || [];
-        rows.push(...page);
-        if (page.length < LOD_DASHBOARD_PAGE_SIZE) break;
-        offset += LOD_DASHBOARD_PAGE_SIZE;
-    }
-
-    return rows;
-};
 
 const STATUS_TEXT_CLASS: Record<ProgressionStatus, string> = {
     Improved: 'lod-status-text--green',
@@ -271,6 +96,11 @@ const formatPercentagePoints = (value: number | null | undefined) => {
     return `${(value * 100).toFixed(1)} pp`;
 };
 
+const percent = (part: number, total: number) => {
+    if (total <= 0) return '0.0%';
+    return `${((part / total) * 100).toFixed(1)}%`;
+};
+
 const wrapLabel = (value: string, maxLineLength = 16) => {
     const words = value.split(/\s+/).filter(Boolean);
     const lines: string[] = [];
@@ -287,104 +117,6 @@ const wrapLabel = (value: string, maxLineLength = 16) => {
     return lines.length > 0 ? lines : [value];
 };
 
-const average = (values: number[]) => {
-    if (values.length === 0) return null;
-    return values.reduce((sum, value) => sum + value, 0) / values.length;
-};
-
-const percent = (part: number, total: number) => {
-    if (total <= 0) return '0.0%';
-    return `${((part / total) * 100).toFixed(1)}%`;
-};
-
-const getAssessmentKey = (assessmentId: number, questionId: number) => `${assessmentId}:${questionId}`;
-
-const buildQuestionnaireMaps = (config: LodQuestionnaireVersion['config']) => {
-    const questionsBySection = new Map<number, LodQuestion[]>();
-    const choicesByQuestion = new Map<number, LodChoice[]>();
-    config.questions.filter(question => question.is_active !== false).forEach(question => {
-        const list = questionsBySection.get(question.section_id) || [];
-        list.push(question);
-        questionsBySection.set(question.section_id, list);
-    });
-    questionsBySection.forEach(list => list.sort((a, b) => (a.order || 0) - (b.order || 0)));
-    config.choices.filter(choice => choice.is_active !== false).forEach(choice => {
-        const list = choicesByQuestion.get(choice.question_id) || [];
-        list.push(choice);
-        choicesByQuestion.set(choice.question_id, list);
-    });
-    choicesByQuestion.forEach(list => list.sort((a, b) => (a.order || 0) - (b.order || 0)));
-    return { questionsBySection, choicesByQuestion };
-};
-
-const getAssessmentConfig = (
-    assessment: LodAssessment | null,
-    versions: LodQuestionnaireVersion[],
-    fallback: LodQuestionnaireVersion['config']
-) => {
-    if (!assessment) return fallback;
-    const bound = versions.find(version => Number(version.id) === Number(assessment.questionnaire_version_id));
-    if (bound?.config) return bound.config;
-    return versions
-        .filter(version => Number(version.effective_year) <= Number(assessment.year))
-        .sort((a, b) => Number(b.effective_year) - Number(a.effective_year) || Number(b.version_number) - Number(a.version_number))[0]?.config || fallback;
-};
-
-const getComponentScores = (
-    assessment: LodAssessment | null,
-    sections: LodSection[],
-    questionsBySection: Map<number, LodQuestion[]>,
-    choicesByQuestion: Map<number, LodChoice[]>,
-    answersByAssessmentQuestion: Map<string, LodAnswer>
-) => {
-    const scores: Record<number, ComponentScore> = {};
-
-    sections.forEach(section => {
-        const sectionWeight = Number(section.weight) || 0;
-        if (!assessment) {
-            scores[section.id] = { weighted: null, normalized: null, percent: null, weight: sectionWeight };
-            return;
-        }
-
-        const questions = questionsBySection.get(section.id) || [];
-        let earned = 0;
-        let possible = 0;
-        let hasAnswer = false;
-
-        questions.forEach(question => {
-            const choices = choicesByQuestion.get(question.id) || [];
-            const maxChoicePoints = choices.reduce((max, choice) => Math.max(max, Number(choice.points) || 0), 0);
-            const answer = answersByAssessmentQuestion.get(getAssessmentKey(assessment.id, question.id));
-            const selectedChoice = answer
-                ? choices.find(choice => Number(choice.id) === Number(answer.choice_id))
-                : null;
-            if (selectedChoice && maxChoicePoints > 0) {
-                hasAnswer = true;
-                possible += maxChoicePoints;
-                earned += Number(selectedChoice.points) || 0;
-            }
-        });
-
-        if (hasAnswer && possible > 0) {
-            const sectionPercent = Math.max(0, Math.min(1, earned / possible));
-            scores[section.id] = {
-                weighted: sectionPercent * sectionWeight,
-                normalized: sectionPercent * 5,
-                percent: sectionPercent * 100,
-                weight: sectionWeight,
-            };
-        } else {
-            scores[section.id] = { weighted: null, normalized: null, percent: null, weight: sectionWeight };
-        }
-    });
-
-    return scores;
-};
-
-const resolveIpoProvince = (ipo: IPO) => {
-    const parsed = parseLocation(ipo.location || '');
-    return parsed.province || ipo.location || 'Unspecified Province';
-};
 
 const buildSparklinePoints = (history: { year: number; level: number }[]) => {
     if (history.length === 0) return '';
@@ -403,11 +135,11 @@ const buildSparklinePoints = (history: { year: number; level: number }[]) => {
 
 const getInsightToneClass = (status: 'green' | 'blue' | 'orange' | 'red' | 'gray') => `lod-insight lod-insight--${status}`;
 
-const IPOLevelDashboardView: React.FC<IPOLevelDashboardProps> = ({ onSelectLodIpo }) => {
+const IPOLevelDashboardView: React.FC<IPOLevelDashboardProps> = ({ onSelectLodIpo, onDownloadReport }) => {
     const { currentUser, getVisibilityScope } = useAuth();
     const visibilityScope = getVisibilityScope('Level of Development');
     const ownRegion = currentUser?.operatingUnit ? ouToRegionMap[currentUser.operatingUnit] : '';
-    const [data, setData] = useState<LodDashboardData>(EMPTY_DATA);
+    const [data, setData] = useState<LodDashboardData>(EMPTY_LOD_DASHBOARD_DATA);
     const [loading, setLoading] = useState(true);
     const [fetchError, setFetchError] = useState<string | null>(null);
     const [yearFilter, setYearFilter] = useState(new Date().getFullYear().toString());
@@ -453,53 +185,9 @@ const IPOLevelDashboardView: React.FC<IPOLevelDashboardProps> = ({ onSelectLodIp
             setFetchError(null);
 
             try {
-                if (visibilityScope === 'Own OU' && !ownRegion) {
-                    throw new Error('Your operating unit is not mapped to an IPO region.');
-                }
-                const visibleIpos = await fetchPagedLodIpos(visibilityScope === 'Own OU' ? ownRegion : undefined);
-                const visibleIpoIds = visibleIpos.map(ipo => Number(ipo.id)).filter(Number.isFinite);
-                const [assessments, questions, choices, sections, levelConfigs, versions] = await Promise.all([
-                    fetchPagedLodAssessments(visibleIpoIds),
-                    fetchPagedLodReferenceRows('lod_questions', LOD_DASHBOARD_REFERENCE_FIELDS.lod_questions),
-                    fetchPagedLodReferenceRows('lod_choices', LOD_DASHBOARD_REFERENCE_FIELDS.lod_choices),
-                    fetchPagedLodReferenceRows('lod_sections', LOD_DASHBOARD_REFERENCE_FIELDS.lod_sections, [{ column: 'order', ascending: true }, { column: 'id', ascending: true }]),
-                    fetchPagedLodReferenceRows('lod_level_configs', LOD_DASHBOARD_REFERENCE_FIELDS.lod_level_configs, [{ column: 'level', ascending: true }, { column: 'id', ascending: true }]),
-                    fetchPagedLodReferenceRows('lod_questionnaire_versions', 'id,version_number,effective_year,label,config,created_by,created_by_name,created_at', [{ column: 'version_number', ascending: false }, { column: 'id', ascending: false }]),
-                ]);
-
-                const targetYear = yearFilter === 'All' ? null : Number(yearFilter);
-                const assessmentsByIpo = new Map<number, LodAssessment[]>();
-                assessments.forEach(assessment => {
-                    const list = assessmentsByIpo.get(Number(assessment.ipo_id)) || [];
-                    list.push(assessment);
-                    assessmentsByIpo.set(Number(assessment.ipo_id), list);
-                });
-                assessmentsByIpo.forEach(list => list.sort((left, right) => Number(right.year) - Number(left.year) || Number(right.id) - Number(left.id)));
-
-                const requiredAnswerAssessmentIds = new Set<number>();
-                assessmentsByIpo.forEach(ipoAssessments => {
-                    const currentAssessment = targetYear
-                        ? ipoAssessments.find(assessment => Number(assessment.year) === targetYear) || null
-                        : ipoAssessments[0] || null;
-                    if (!currentAssessment) return;
-                    requiredAnswerAssessmentIds.add(Number(currentAssessment.id));
-                    const previousAssessment = ipoAssessments.find(assessment => Number(assessment.year) < Number(currentAssessment.year));
-                    if (previousAssessment) requiredAnswerAssessmentIds.add(Number(previousAssessment.id));
-                });
-
-                const answers = await fetchPagedLodAnswers(Array.from(requiredAnswerAssessmentIds));
+                const nextData = await loadLodDashboardData({ yearFilter, visibilityScope, ownRegion });
                 if (sequence !== loadSequence.current) return;
-
-                setData({
-                    ipos: visibleIpos,
-                    assessments,
-                    answers,
-                    questions: questions.filter(question => question.is_active !== false) as LodQuestion[],
-                    choices: choices.filter(choice => choice.is_active !== false) as LodChoice[],
-                    sections: sections.filter(section => section.is_active !== false).sort((a, b) => (a.order || 0) - (b.order || 0)) as LodSection[],
-                    levelConfigs: levelConfigs as LodLevelConfig[],
-                    versions: versions as LodQuestionnaireVersion[],
-                });
+                setData(nextData);
             } catch (error: any) {
                 if (sequence !== loadSequence.current) return;
                 console.error('Error fetching LOD dashboard data:', error);
@@ -527,116 +215,7 @@ const IPOLevelDashboardView: React.FC<IPOLevelDashboardProps> = ({ onSelectLodIp
         }
     }, [data.assessments, loading, yearFilter]);
 
-    const model = useMemo(() => {
-        const visibleIpoIds = new Set(data.ipos.map(ipo => Number(ipo.id)));
-        const visibleAssessments = [...indexLodAssessments(data.assessments.filter(assessment => visibleIpoIds.has(Number(assessment.ipo_id)))).values()].flatMap(years=>[...years.values()]);
-        const availableYears = Array.from(
-            new Set(visibleAssessments.map(assessment => Number(assessment.year)).filter(year => Number.isFinite(year)))
-        ).sort((a: number, b: number) => b - a);
-        const assessmentYearsByIpo = new Map<number, LodAssessment[]>();
-        const answersByAssessmentQuestion = new Map<string, LodAnswer>();
-        const targetYear = yearFilter === 'All' ? null : Number(yearFilter);
-        const fallbackConfig: LodQuestionnaireVersion['config'] = {
-            sections: data.sections,
-            questions: data.questions,
-            choices: data.choices,
-            levels: data.levelConfigs,
-        };
-        const sortedVersions = data.versions.slice().sort((a, b) =>
-            Number(b.effective_year) - Number(a.effective_year) || Number(b.version_number) - Number(a.version_number)
-        );
-        const displayVersion = sortedVersions.find(version => targetYear === null || Number(version.effective_year) <= targetYear);
-        const displayConfig = displayVersion?.config || fallbackConfig;
-        const sections = displayConfig.sections
-            .filter(section => section.is_active !== false)
-            .sort((a, b) => (a.order || 0) - (b.order || 0));
-        const { questionsBySection, choicesByQuestion } = buildQuestionnaireMaps(displayConfig);
-
-        data.answers.forEach(answer => {
-            answersByAssessmentQuestion.set(getAssessmentKey(answer.assessment_id, answer.question_id), answer);
-        });
-
-        visibleAssessments.forEach(assessment => {
-            const ipoId = Number(assessment.ipo_id);
-            const list = assessmentYearsByIpo.get(ipoId) || [];
-            list.push(assessment);
-            assessmentYearsByIpo.set(ipoId, list);
-        });
-        assessmentYearsByIpo.forEach(list => list.sort((a, b) => Number(b.year) - Number(a.year)));
-
-        const rows = data.ipos.map(ipo => {
-            const ipoAssessments = assessmentYearsByIpo.get(Number(ipo.id)) || [];
-            const currentAssessment = targetYear
-                ? ipoAssessments.find(assessment => Number(assessment.year) === targetYear) || null
-                : ipoAssessments[0] || null;
-            const previousAssessment = currentAssessment
-                ? ipoAssessments.find(assessment => Number(assessment.year) < Number(currentAssessment.year)) || null
-                : null;
-            const effectiveState = getLodEffectiveState(currentAssessment);
-            const previousEffectiveState = getLodEffectiveState(previousAssessment);
-            const currentLevel = effectiveState.level;
-            const previousLevel = previousEffectiveState.level;
-            const change = currentLevel !== null && previousLevel !== null ? currentLevel - previousLevel : null;
-            const questionnaireConfig = getAssessmentConfig(currentAssessment, sortedVersions, displayConfig);
-            const previousQuestionnaireConfig = getAssessmentConfig(previousAssessment, sortedVersions, displayConfig);
-            const currentMaps = buildQuestionnaireMaps(questionnaireConfig);
-            const previousMaps = buildQuestionnaireMaps(previousQuestionnaireConfig);
-            const currentSections = questionnaireConfig.sections.filter(section => section.is_active !== false);
-            const previousSections = previousQuestionnaireConfig.sections.filter(section => section.is_active !== false);
-            const componentScores = getComponentScores(currentAssessment, currentSections, currentMaps.questionsBySection, currentMaps.choicesByQuestion, answersByAssessmentQuestion);
-            const previousComponentScores = getComponentScores(previousAssessment, previousSections, previousMaps.questionsBySection, previousMaps.choicesByQuestion, answersByAssessmentQuestion);
-            const history = ipoAssessments
-                .slice()
-                .sort((a, b) => Number(a.year) - Number(b.year))
-                .map(assessment => ({ year: Number(assessment.year), level: getLodEffectiveState(assessment).level }))
-                .filter((entry): entry is { year: number; level: number } => entry.level !== null);
-
-            let status: ProgressionStatus = 'Needs Assessment';
-            if (effectiveState.kind === 'dropped') {
-                status = 'Dropped';
-            } else if (effectiveState.kind === 'incomplete') {
-                status = 'Incomplete';
-            } else if (currentLevel !== null && previousLevel === null) {
-                status = 'New / No Baseline';
-            } else if (change !== null && change > 0) {
-                status = 'Improved';
-            } else if (change !== null && change < 0) {
-                status = 'Declined';
-            } else if (change !== null) {
-                status = 'Maintained';
-            }
-
-            return {
-                ipo,
-                region: ipo.region || 'Unspecified Region',
-                province: resolveIpoProvince(ipo),
-                currentAssessment,
-                previousAssessment,
-                currentLevel,
-                previousLevel,
-                change,
-                componentScores,
-                previousComponentScores,
-                status,
-                isHighPerforming: currentLevel === 5,
-                isAtRisk: status === 'Declined' || (currentLevel !== null && currentLevel <= 1),
-                history,
-                effectiveState,
-                questionnaireConfig,
-            } satisfies LodDashboardRow;
-        });
-
-        return {
-            rows,
-            visibleAssessments,
-            availableYears,
-            assessmentsByIpo: assessmentYearsByIpo,
-            questionsBySection,
-            choicesByQuestion,
-            answersByAssessmentQuestion,
-            sections,
-        };
-    }, [data, yearFilter]);
+    const model = useMemo(() => buildLodDashboardModel(data, yearFilter), [data, yearFilter]);
 
     const regionOptions = useMemo(() => {
         return Array.from(new Set(model.rows.map(row => row.region).filter(Boolean))).sort();
@@ -656,239 +235,10 @@ const IPOLevelDashboardView: React.FC<IPOLevelDashboardProps> = ({ onSelectLodIp
         }
     }, [provinceFilter, provinceOptions]);
 
-    const filteredRows = useMemo(() => {
-        return model.rows.filter(row => {
-            if (regionFilter !== 'All' && row.region !== regionFilter) return false;
-            if (provinceFilter !== 'All' && row.province !== provinceFilter) return false;
-            if (statusFilter !== 'All' && row.status !== statusFilter) return false;
-            if (levelFilter !== 'All' && row.currentLevel !== Number(levelFilter)) return false;
-            return true;
-        });
-    }, [levelFilter, model.rows, provinceFilter, regionFilter, statusFilter]);
-
-    const assessedRows = filteredRows.filter(row => row.currentAssessment && row.currentLevel !== null);
-    const forAssessmentRows = filteredRows.filter(row => row.effectiveState.kind === 'for-assessment');
-    const incompleteRows = filteredRows.filter(row => row.effectiveState.kind === 'incomplete');
-    const droppedRows = filteredRows.filter(row => row.effectiveState.kind === 'dropped');
-
-    const metrics = useMemo(() => {
-        const assessedTotal = assessedRows.length;
-        const avgLevel = average(assessedRows.map(row => row.currentLevel).filter((value): value is number => value !== null));
-        const improved = filteredRows.filter(row => row.status === 'Improved').length;
-        const declined = filteredRows.filter(row => row.status === 'Declined').length;
-        const maintained = filteredRows.filter(row => row.status === 'Maintained').length;
-        const highPerforming = filteredRows.filter(row => row.isHighPerforming).length;
-        const atRisk = filteredRows.filter(row => row.isAtRisk).length;
-        return {
-            assessedTotal,
-            avgLevel,
-            improved,
-            declined,
-            maintained,
-            highPerforming,
-            atRisk,
-        };
-    }, [assessedRows, filteredRows]);
-
-    const levelDistribution = useMemo(() => {
-        const totalRows = filteredRows.length;
-        const assessedLevels = [1, 2, 3, 4, 5].map(level => {
-            const count = assessedRows.filter(row => row.currentLevel === level).length;
-            return {
-                level,
-                key: `level-${level}`,
-                name: LEVEL_LABELS[level],
-                count,
-                color: LEVEL_COLORS[level],
-                percent: totalRows > 0 ? (count / totalRows) * 100 : 0,
-            };
-        });
-
-        return [
-            ...assessedLevels,
-            {
-                level: 'for-assessment' as const,
-                key: 'for-assessment',
-                name: 'For Assessment',
-                count: forAssessmentRows.length,
-                color: FOR_ASSESSMENT_COLOR,
-                percent: totalRows > 0 ? (forAssessmentRows.length / totalRows) * 100 : 0,
-            },
-            {
-                level: 'incomplete' as const,
-                key: 'incomplete',
-                name: 'Incomplete',
-                count: incompleteRows.length,
-                color: INCOMPLETE_COLOR,
-                percent: totalRows > 0 ? (incompleteRows.length / totalRows) * 100 : 0,
-            },
-            {
-                level: 'dropped' as const,
-                key: 'dropped',
-                name: 'Dropped',
-                count: droppedRows.length,
-                color: DROPPED_COLOR,
-                percent: totalRows > 0 ? (droppedRows.length / totalRows) * 100 : 0,
-            },
-        ];
-    }, [assessedRows, droppedRows.length, filteredRows.length, forAssessmentRows.length, incompleteRows.length]);
-
-    const progressionByYear = useMemo(() => buildLodProgression(filteredRows.map(row=>Number(row.ipo.id)),model.visibleAssessments),[filteredRows,model.visibleAssessments]);
-    const summaryRegistry=useMemo(()=>model.rows.map(row=>({id:Number(row.ipo.id),region:row.region,province:parseLocation(row.ipo.location||'').province||'Unspecified Province',provinceFilterValue:row.province})),[model.rows]);
-    const componentAverages = useMemo(() => model.sections.map(section=>({
-        id:section.id,component:section.title,weight:Number(section.weight)||0,
-        ...averageLodComponent(assessedRows.map(row=>row.componentScores[section.id])),
-    })),[assessedRows,model.sections]);
-
-    const componentGapAnalysis = useMemo(() => {
-        const componentsWithUtilization = componentAverages.map(component => ({
-            ...component,
-            utilization: component.score !== null && component.weight > 0 ? component.score / component.weight : null,
-        }));
-        const scoredComponents = componentsWithUtilization.filter(component => component.utilization !== null);
-        const highest = scoredComponents.length > 0 ? Math.max(...scoredComponents.map(component => component.utilization || 0)) : null;
-
-        return componentsWithUtilization.map(component => ({
-            ...component,
-            gap: component.utilization !== null && highest !== null ? highest - component.utilization : null,
-        })).sort((a, b) => (b.gap || 0) - (a.gap || 0));
-    }, [componentAverages]);
-
-    const detailedGapAnalysis = useMemo<SectionGapScore[]>(() => {
-        const componentById = new Map<number, typeof componentGapAnalysis[number]>();
-        componentGapAnalysis.forEach(component => {
-            componentById.set(component.id, component);
-        });
-
-        return model.sections.map(section => {
-            const sectionWeight = Number(section.weight) || 0;
-            const questions = model.questionsBySection.get(section.id) || [];
-            const questionMaxScores = new Map<number, number>();
-            const sectionMaxScore = questions.reduce((total, question) => {
-                const choices = model.choicesByQuestion.get(question.id) || [];
-                const maxChoicePoints = choices.reduce((max, choice) => Math.max(max, Number(choice.points) || 0), 0);
-                const maxScore = maxChoicePoints;
-                questionMaxScores.set(question.id, maxScore);
-                return total + maxScore;
-            }, 0);
-
-            const questionScores = questions.map(question => {
-                const questionMaxScore = questionMaxScores.get(question.id) || 0;
-                const fallbackMaxContribution = sectionMaxScore > 0 ? (questionMaxScore / sectionMaxScore) * sectionWeight : 0;
-                const contributions = assessedRows
-                    .map(row => {
-                        if (!row.currentAssessment) return null;
-                        const rowSection = row.questionnaireConfig.sections.find(candidate => Number(candidate.id) === Number(section.id));
-                        const rowQuestion = row.questionnaireConfig.questions.find(candidate => Number(candidate.id) === Number(question.id));
-                        if (!rowSection || !rowQuestion || rowQuestion.is_active === false) return null;
-                        const rowQuestions = row.questionnaireConfig.questions.filter(candidate =>
-                            Number(candidate.section_id) === Number(rowSection.id) && candidate.is_active !== false
-                        );
-                        const rowChoices = row.questionnaireConfig.choices.filter(choice => choice.is_active !== false);
-                        const rowQuestionMax = rowChoices
-                            .filter(choice => Number(choice.question_id) === Number(rowQuestion.id))
-                            .reduce((max, choice) => Math.max(max, Number(choice.points) || 0), 0);
-                        const rowSectionMax = rowQuestions.reduce((total, candidate) => {
-                            const maxPoints = rowChoices
-                                .filter(choice => Number(choice.question_id) === Number(candidate.id))
-                                .reduce((max, choice) => Math.max(max, Number(choice.points) || 0), 0);
-                            return total + maxPoints;
-                        }, 0);
-                        if (rowQuestionMax <= 0 || rowSectionMax <= 0) return null;
-                        const answer = model.answersByAssessmentQuestion.get(getAssessmentKey(row.currentAssessment.id, question.id));
-                        if (!answer) return null;
-                        const selectedChoice = rowChoices
-                            .find(choice => Number(choice.id) === Number(answer.choice_id));
-                        if (!selectedChoice) return null;
-                        const rowSectionWeight = Number(rowSection.weight) || 0;
-                        return {
-                            score: ((Number(selectedChoice.points) || 0) / rowSectionMax) * rowSectionWeight,
-                            max: (rowQuestionMax / rowSectionMax) * rowSectionWeight,
-                        };
-                    })
-                    .filter((value): value is { score: number; max: number } => value !== null);
-
-                return {
-                    id: question.id,
-                    question: question.text,
-                    averageScore: average(contributions.map(value => value.score)),
-                    maxScore: average(contributions.map(value => value.max)) ?? fallbackMaxContribution,
-                    gap: null,
-                    answeredCount: contributions.length,
-                    isBelowHalfWeight: false,
-                } satisfies QuestionGapScore;
-            });
-
-            const questionsWithGaps = questionScores.map(question => ({
-                ...question,
-                gap: question.averageScore !== null ? Math.max(0, question.maxScore - question.averageScore) : null,
-                isBelowHalfWeight: question.averageScore !== null && question.maxScore > 0 && question.averageScore < (question.maxScore * 0.5),
-            }));
-
-            const component = componentById.get(section.id);
-            const answeredCount = assessedRows.filter(row => {
-                const score = row.componentScores[section.id];
-                return score?.weighted !== null && score?.weighted !== undefined;
-            }).length;
-
-            return {
-                id: section.id,
-                title: section.title,
-                averageScore: component?.score ?? null,
-                weight: sectionWeight,
-                gap: component?.gap ?? null,
-                answeredCount,
-                questions: questionsWithGaps,
-            };
-        }).sort((a, b) => (b.gap || 0) - (a.gap || 0));
-    }, [assessedRows, componentGapAnalysis, model.answersByAssessmentQuestion, model.choicesByQuestion, model.questionsBySection, model.sections]);
-
-    const insights = useMemo(() => {
-        const strongest = componentAverages
-            .filter(component => component.score !== null && component.weight > 0)
-            .sort((a, b) => ((b.score || 0) / b.weight) - ((a.score || 0) / a.weight))[0] || null;
-        const weakest = componentAverages
-            .filter(component => component.score !== null && component.weight > 0)
-            .sort((a, b) => ((a.score || 0) / a.weight) - ((b.score || 0) / b.weight))[0] || null;
-
-        const componentDeltas = model.sections.map(section => {
-            const deltas = filteredRows
-                .map(row => {
-                    const current = row.componentScores[section.id]?.weighted;
-                    const previous = row.previousComponentScores[section.id]?.weighted;
-                    return current !== null && current !== undefined && previous !== null && previous !== undefined ? current - previous : null;
-                })
-                .filter((value): value is number => value !== null);
-            return { component: section.title, delta: average(deltas), count: deltas.length };
-        }).filter(item => item.delta !== null && item.count > 0).sort((a, b) => (b.delta || 0) - (a.delta || 0))[0] || null;
-
-        return [
-            {
-                tone: 'green' as const,
-                text: `${metrics.improved} IPOs (${percent(metrics.improved, Math.max(1, metrics.assessedTotal))}) improved from their previous assessment.`,
-            },
-            {
-                tone: metrics.declined > 0 ? 'red' as const : 'blue' as const,
-                text: `${metrics.declined} IPOs declined and may need management review.`,
-            },
-            strongest ? {
-                tone: 'green' as const,
-                text: `${strongest.component} is the strongest component with an average score of ${formatComponentScore(strongest.score, strongest.weight)}.`,
-            } : null,
-            weakest ? {
-                tone: 'orange' as const,
-                text: `${weakest.component} is the weakest component with an average score of ${formatComponentScore(weakest.score, weakest.weight)}.`,
-            } : null,
-            componentDeltas ? {
-                tone: (componentDeltas.delta || 0) >= 0 ? 'green' as const : 'red' as const,
-                text: `${componentDeltas.component} is the fastest moving component with a ${componentDeltas.delta && componentDeltas.delta >= 0 ? '+' : ''}${formatScore(componentDeltas.delta)} change.`,
-            } : null,
-            {
-                tone: metrics.atRisk > 0 ? 'red' as const : 'gray' as const,
-                text: `${metrics.atRisk} IPOs are currently tagged as at-risk.`,
-            },
-        ].filter((item): item is { tone: 'green' | 'blue' | 'orange' | 'red' | 'gray'; text: string } => Boolean(item));
-    }, [componentAverages, filteredRows, metrics.assessedTotal, metrics.atRisk, metrics.declined, metrics.improved, model.sections]);
+    const { filteredRows, assessedRows, forAssessmentRows, incompleteRows, droppedRows, metrics,
+        levelDistribution, progressionByYear, summaryRegistry, componentAverages, detailedGapAnalysis, insights,
+    } = useMemo(() => buildLodDashboardMetrics(model, { regionFilter, provinceFilter, statusFilter, levelFilter }),
+        [model, regionFilter, provinceFilter, statusFilter, levelFilter]);
 
     const searchedRows = useMemo(() => {
         const query = searchTerm.trim().toLowerCase();
@@ -1086,6 +436,13 @@ const IPOLevelDashboardView: React.FC<IPOLevelDashboardProps> = ({ onSelectLodIp
                 <div className="lod-dashboard-hero__meta">
                     <span>{metrics.assessedTotal} assessed IPOs</span>
                     <span>{yearFilter === 'All' ? 'Latest assessments' : `Assessment year ${yearFilter}`}</span>
+                    <button type="button" className="btn btn-primary"
+                        aria-label="Download Report" title="Download Report"
+                        onClick={() => onDownloadReport?.({ lod: { year: yearFilter, region: regionFilter, province: provinceFilter, status: statusFilter, level: levelFilter } })}
+                        disabled={loading || !!fetchError || !onDownloadReport}>
+                        <Download size={16} aria-hidden="true" />
+                        Download Report
+                    </button>
                 </div>
             </section>
 
