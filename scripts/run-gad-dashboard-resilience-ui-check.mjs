@@ -17,23 +17,23 @@ const mocks = {
         export const useAuth=()=>({currentUser:user,hasAccess,getVisibilityScope});`,
     'supabaseClient': `export const supabase={from(table){const request={table},query={
         select(fields){request.fields=fields;return query},in(field,values){request.ous=[...values];return query},
-        gte(field,value){request.min=value;return query},lte(field,value){request.max=value;
+        gte(field,value){request.min=value;return query},lte(field,value){request.max=value;return query},order(){return query},range(offset,end){request.offset=offset;request.end=end;
             window.audit.requests.push(request);
             if(window.audit.mode==='deferred')return new Promise((resolve,reject)=>window.audit.pending.push({request,resolve,reject}));
             if(window.audit.mode==='throw')return Promise.reject(new Error('Synthetic network failure'));
             if(window.audit.mode==='error')return Promise.resolve({data:null,error:{message:'Synthetic query failure'}});
             const data=window.audit.data;
-            return Promise.resolve({data:Array.isArray(data)?data.filter(row=>request.ous.includes(row.operating_unit)&&Number(row.year)>=request.min&&Number(row.year)<=request.max):data,error:null});
+            return Promise.resolve({data:Array.isArray(data)?data.filter(row=>request.ous.includes(row.operating_unit)&&Number(row.year)>=request.min&&Number(row.year)<=request.max).slice(offset,end+1):data,error:null});
         }};return query}};`,
     'lib/gadAttributionExcel': `export const downloadGadAttributionWorkbook=async(payload)=>window.audit.exports.push(payload);`,
 };
 const harness = `import React,{useState}from'react';import{createRoot}from'react-dom/client';
 import GADDashboard from'/components/dashboards/GADDashboard.tsx';import'/index.css';import'/styles/main.css';
-window.audit={data:[{operating_unit:'NPMO',year:2024,total_score:15.67,answered_count:22,status:'Completed'}],mode:'success',requests:[],pending:[],exports:[]};
-function Harness(){const[scope,setScope]=useState({selectedYear:'2025',selectedOu:'NPMO'}),[fault,setFault]=useState(false),[show,setShow]=useState(true);
+window.audit={data:[{operating_unit:'NPMO',year:2024,total_score:15.67,answered_count:22,status:'Completed'}],mode:'success',requests:[],pending:[],exports:[],reports:[]};
+function Harness(){const[scope,setScope]=useState({selectedYear:'2025',selectedOu:'NPMO',reportEnabled:true}),[fault,setFault]=useState(false),[show,setShow]=useState(true);
 window.setScope=patch=>setScope(old=>({...old,...patch}));window.setFault=setFault;window.setShow=setShow;
 window.setRows=(data,mode='success')=>{window.audit.data=data;window.audit.mode=mode;dispatchEvent(new Event('gad-pimme-data-changed'))};
-return <main style={{maxWidth:1400,margin:'auto',padding:16}}><h1>Isolated GAD preview</h1>{show&&<GADDashboard {...scope} selectedTier="All" selectedFundType="All" subprojects={[]} trainings={[]} otherActivities={[]} officeReqs={[]} staffingReqs={[]} otherProgramExpenses={[]} ipos={fault?null:[]}/>}</main>}
+return <main style={{maxWidth:1400,margin:'auto',padding:16}}><h1>Isolated GAD preview</h1>{show&&<GADDashboard {...scope} onDownloadReport={scope.reportEnabled?settings=>window.audit.reports.push(settings):undefined} selectedTier="All" selectedFundType="All" subprojects={[]} trainings={[]} otherActivities={[]} officeReqs={[]} staffingReqs={[]} otherProgramExpenses={[]} ipos={fault?null:[]}/>}</main>}
 createRoot(document.getElementById('root')).render(<Harness/>);`;
 const server = await createServer({ configFile: false, root: process.cwd(), cacheDir: path.join(artifacts, 'node_modules/.vite'), appType: 'custom',
     server: { host: '127.0.0.1', port: serve ? 3022 : 0, strictPort: serve },
@@ -83,6 +83,21 @@ try {
     assert.equal(await cell(1).innerText(), 'For Assessment');
     assert.equal(await cell(9).innerText(), '15.67 (\u2014)');
 
+    const report = page.getByRole('button', { name: 'Download Report', exact: true });
+    await report.click();
+    assert.deepEqual(await page.evaluate(() => window.audit.reports.at(-1)), { gad: { year: 2025, classification: 'All' } });
+    await page.locator('.gad-dashboard-classification-filter select').selectOption('Incomplete');
+    await report.click();
+    assert.deepEqual(await page.evaluate(() => window.audit.reports.at(-1)), { gad: { year: 2025, classification: 'Incomplete' } });
+    await page.locator('.gad-dashboard-classification-filter select').selectOption('All');
+    for (const patch of [{reportEnabled:false}, {reportEnabled:true,programDataLoading:true}, {programDataLoading:false,programDataError:'offline'}]) {
+        await page.evaluate(patch => window.setScope(patch), patch);
+        await page.waitForFunction(() => [...document.querySelectorAll('button')].find(button => button.textContent.includes('Download Report'))?.disabled);
+        assert.equal(await report.isDisabled(), true);
+    }
+    await page.evaluate(() => window.setScope({programDataError:null}));
+    await page.waitForFunction(() => ![...document.querySelectorAll('button')].find(button => button.textContent.includes('Download Report'))?.disabled);
+
     await load([]);
     assert.equal(await cell(9).innerText(), 'No baseline');
     await load([assessment(2024, 15.67), assessment(2025, 3, { status: 'Incomplete', answered_count: 5 })]);
@@ -127,6 +142,7 @@ try {
     // Failed new scopes must not inherit previously loaded assessment summaries.
     await page.evaluate(() => { window.audit.mode = 'error'; window.setScope({ selectedYear: '2026', selectedOu: 'NPMO' }); });
     await page.getByRole('alert').filter({ hasText: 'Synthetic query failure' }).waitFor();
+    assert.equal(await report.isDisabled(), true);
     await waitLoaded();
     assert.equal(await cell(9).innerText(), 'No baseline');
     await load([], 'throw');
@@ -141,6 +157,7 @@ try {
     await page.waitForFunction(() => window.audit.pending.length === 1);
     await page.getByText('Loading GAD dashboard', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Download Excel', exact: true }).isDisabled(), true);
+    assert.equal(await report.isDisabled(), true);
     await page.evaluate(() => window.setScope({ selectedYear: '2028', selectedOu: 'RPMO 1' }));
     await page.waitForFunction(() => window.audit.pending.length === 2);
     await page.evaluate(() => window.audit.pending[0].resolve({ data: [{ operating_unit: 'NPMO', year: 2027, total_score: 19, answered_count: 22, status: 'Completed' }], error: null }));

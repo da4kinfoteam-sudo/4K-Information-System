@@ -2,6 +2,7 @@ import { supabase } from '../supabaseClient';
 import { operatingUnits, ouToRegionMap } from '../constants';
 import { getFundSourceFilterValue } from './fundSources';
 import type { RefFundSource } from '../constants';
+import { hydrateDashboardReportSources, type DashboardReportSources } from './dashboardReportSources';
 import {
   sampleActivities,
   sampleActivityMonitoringActions,
@@ -143,13 +144,16 @@ export const getDataScopeKey = (scope: DataScope) => [
 
 const isAll = (value: unknown) => value === undefined || value === null || value === '' || value === 'All';
 
-async function fetchQuery(query: any): Promise<any[]> {
+async function fetchQuery(query: any, signal?: AbortSignal): Promise<any[]> {
   let allData: any[] = [];
   let from = 0;
   let more = true;
 
   while (more) {
+    signal?.throwIfAborted();
+    if (signal && typeof query.abortSignal === 'function') query = query.abortSignal(signal);
     const { data, error } = await query.range(from, from + PAGE_SIZE - 1);
+    signal?.throwIfAborted();
     if (error) throw error;
 
     if (data?.length) {
@@ -180,17 +184,17 @@ function applyCommonScope(query: any, scope: DataScope, yearColumn: 'fundingYear
   return next;
 }
 
-async function fetchScopedBusinessTable(tableName: string, scope: DataScope, yearColumn: 'fundingYear' | 'fundYear', references: RefFundSource[]) {
+async function fetchScopedBusinessTable(tableName: string, scope: DataScope, yearColumn: 'fundingYear' | 'fundYear', references: RefFundSource[], signal?: AbortSignal) {
   if (!supabase) return [];
   if (scope.registryOnly) return [];
   const scopedOus = getScopedOperatingUnits(scope);
   if ((scopedOus && scopedOus.length === 0) || [scope.years, scope.tiers, scope.fundTypes, scope.fundSourceValues].some(values => values?.length === 0)) return [];
   const query = () => applyCommonScope(supabase.from(tableName).select('*').order('id', { ascending: true }), scope, yearColumn);
-  if (!scope.fundSourceValues) return fetchQuery(query());
+  if (!scope.fundSourceValues) return fetchQuery(query(), signal);
   // UID matches plus a bounded legacy branch: never discard historical null-UID labels.
   const uids = scope.fundSourceValues.filter(value => !value.startsWith('__'));
-  const direct = uids.length ? await fetchQuery(query().in('fundSourceUid', uids)) : [];
-  const legacy = await fetchQuery(query().or('fundSourceUid.is.null,fundSourceUid.eq.""'));
+  const direct = uids.length ? await fetchQuery(query().in('fundSourceUid', uids), signal) : [];
+  const legacy = await fetchQuery(query().or('fundSourceUid.is.null,fundSourceUid.eq.""'), signal);
   return [...new Map([...direct, ...legacy]
     .filter(row => scope.fundSourceValues!.includes(getFundSourceFilterValue(row, references)))
     .map(row => [String(row.id), row])).values()];
@@ -226,7 +230,7 @@ async function fetchBudgetCeilings(scope: DataScope) {
   return fetchQuery(query);
 }
 
-async function fetchScopedIpos(scope: DataScope) {
+async function fetchScopedIpos(scope: DataScope, signal?: AbortSignal) {
   if (!supabase) return [];
   const scopedOus = getScopedOperatingUnits(scope);
   if (scopedOus && scopedOus.length === 0) return [];
@@ -236,7 +240,7 @@ async function fetchScopedIpos(scope: DataScope) {
     if (targetRegions.length === 0) return [];
     query = query.in('region', targetRegions);
   }
-  return fetchQuery(query);
+  return fetchQuery(query, signal);
 }
 
 function uniqueStrings(values: unknown[]) {
@@ -313,7 +317,7 @@ async function enrichScopedIpos(baseIpos: any[], sources: IpoReferenceSources) {
   return mergeIpos(baseIpos, [...iposById, ...iposByName]);
 }
 
-async function fetchScopedMarketingPartners(scope: DataScope) {
+async function fetchScopedMarketingPartners(scope: DataScope, signal?: AbortSignal) {
   if (scope.skipMarketingPartners) return [];
   if (!supabase) return [];
   const scopedOus = getScopedOperatingUnits(scope);
@@ -324,7 +328,7 @@ async function fetchScopedMarketingPartners(scope: DataScope) {
     if (targetRegions.length === 0) return [];
     query = query.in('region', targetRegions);
   }
-  return fetchQuery(query);
+  return fetchQuery(query, signal);
 }
 
 /**
@@ -347,7 +351,7 @@ function uniqueNumbers(values: unknown[]) {
   return Array.from(new Set(values.map(Number).filter(Number.isFinite)));
 }
 
-async function fetchFinancialRows(tableName: 'financial_obligations' | 'financial_disbursements', entityType: string, parentIds: number[]) {
+async function fetchFinancialRows(tableName: 'financial_obligations' | 'financial_disbursements', entityType: string, parentIds: number[], signal?: AbortSignal) {
   if (!supabase || parentIds.length === 0) return [];
   const chunks: number[][] = [];
   for (let index = 0; index < parentIds.length; index += CHUNK_SIZE) {
@@ -360,7 +364,7 @@ async function fetchFinancialRows(tableName: 'financial_obligations' | 'financia
       .select('*')
       .eq('entity_type', entityType)
       .in('parent_id', chunk)
-      .order('id', { ascending: true })
+      .order('id', { ascending: true }), signal
   )));
 
   return results.flat();
@@ -391,7 +395,8 @@ async function fetchScopedFinancialRows(
   activities: any[],
   officeReqs: any[],
   staffingReqs: any[],
-  otherProgramExpenses: any[]
+  otherProgramExpenses: any[],
+  signal?: AbortSignal
 ) {
   const groups = [
     { entityType: 'subproject_detail', ids: uniqueNumbers(subprojects.map(item => item.id)) },
@@ -402,8 +407,8 @@ async function fetchScopedFinancialRows(
   ];
 
   const [obligationGroups, disbursementGroups] = await Promise.all([
-    Promise.all(groups.map(group => fetchFinancialRows('financial_obligations', group.entityType, group.ids))),
-    Promise.all(groups.map(group => fetchFinancialRows('financial_disbursements', group.entityType, group.ids))),
+    Promise.all(groups.map(group => fetchFinancialRows('financial_obligations', group.entityType, group.ids, signal))),
+    Promise.all(groups.map(group => fetchFinancialRows('financial_disbursements', group.entityType, group.ids, signal))),
   ]);
 
   return {
@@ -697,4 +702,27 @@ export async function loadScopedAppData(scope: DataScope): Promise<ScopedAppData
     activityMonitoringActions,
     budgetItemAdjustmentHistory,
   };
+}
+
+/** Read-only report fetch: no sample fallback or unrelated reference/media queries. */
+export async function loadDashboardReportSources(scope: DataScope, references: RefFundSource[], signal?: AbortSignal): Promise<DashboardReportSources> {
+  signal?.throwIfAborted();
+  if (!supabase) throw new Error('Report data is unavailable because the database connection is not ready.');
+  if (!scope.requestedBy) throw new Error('Sign in before generating a report.');
+  const normalized = normalizeDataScope({ ...scope, registryOnly: false });
+  const [subprojects, activities, officeReqs, staffingReqs, otherProgramExpenses, baseIpos, marketingPartners] = await Promise.all([
+    fetchScopedBusinessTable('subprojects', normalized, 'fundingYear', references, signal),
+    fetchScopedBusinessTable('activities', normalized, 'fundingYear', references, signal),
+    fetchScopedBusinessTable('office_requirements', normalized, 'fundYear', references, signal),
+    fetchScopedBusinessTable('staffing_requirements', normalized, 'fundYear', references, signal),
+    fetchScopedBusinessTable('other_program_expenses', normalized, 'fundYear', references, signal),
+    fetchScopedIpos(normalized, signal),
+    fetchScopedMarketingPartners(normalized, signal),
+  ]);
+  signal?.throwIfAborted();
+  const ledger = await fetchScopedFinancialRows(subprojects, activities, officeReqs, staffingReqs, otherProgramExpenses, signal);
+  signal?.throwIfAborted();
+  const ipos = await enrichScopedIpos(baseIpos, { subprojects, activities, activityMonitoringReports: [] });
+  signal?.throwIfAborted();
+  return hydrateDashboardReportSources({ subprojects, activities, officeReqs, staffingReqs, otherProgramExpenses, ipos, marketingPartners }, ledger.financialObligations, ledger.financialDisbursements);
 }

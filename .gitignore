@@ -25,7 +25,9 @@ yarn-error.log*
 vite-dev-*.log
 
 # User requested ignore
-public/
+public/*
+!public/report-template/
+!public/report-template/**
 assets/
 .vercel
 .edge-profile/

@@ -14,17 +14,12 @@ import {
 } from '../../constants';
 import { useAuth } from '../../contexts/AuthContext';
 import {
-    collectFinancialLineItems, FINANCIAL_COMPONENTS,
-    FinancialAggregationFilters, FinancialLineItem,
-} from '../../lib/financialAggregation';
-import {
     buildFinancialGeographicHierarchy, FinancialGeographicLevel,
     flattenFinancialHierarchy,
 } from '../../lib/financialBreakdownHierarchy';
-import { generateFinancialPowerPoint } from '../../lib/financialPowerPoint';
+import { buildFinancialDashboardModel, COMPONENT_COLORS } from '../../lib/financialDashboardModel';
 import type { DashboardScopeLabels } from '../../lib/dashboardScope';
-
-declare const PptxGenJS: any;
+import type { DashboardReportSettings } from '../../lib/consolidatedReportTypes';
 
 interface FinancialDashboardProps {
     data: {
@@ -41,22 +36,13 @@ interface FinancialDashboardProps {
     selectedOuProp?: string;
     selectedTierProp?: string;
     selectedFundTypeProp?: string;
+    onDownloadReport?: (settings?: DashboardReportSettings) => void;
 }
 
-type AdjustmentType = 'Savings' | 'Realignment' | 'Cancelled' | 'Replaced';
 type BreakdownView = 'component' | 'operatingUnit' | FinancialGeographicLevel;
 type Bucket = { label: string; allocation: number; obligation: number; disbursement: number };
-type AdjustmentRow = { id: string; type: AdjustmentType; component: string; source: string; amount: number; reason: string };
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const PAGE_SIZE = 8;
-const COMPONENT_COLORS: Record<string, string> = {
-    'Social Preparation': '#2563eb',
-    'Production and Livelihood': '#16a34a',
-    'Marketing and Enterprise': '#7c3aed',
-    'Program Management': '#f59e0b',
-};
-
 const money = (amount: number) => new Intl.NumberFormat('en-PH', {
     style: 'currency', currency: 'PHP', minimumFractionDigits: 0, maximumFractionDigits: 0,
 }).format(Math.ceil(amount));
@@ -71,31 +57,6 @@ const compactMoney = (amount: number) => {
 
 const rate = (value: number, base: number) => base !== 0 ? (value / base) * 100 : 0;
 const percent = (value: number) => `${value.toFixed(1)}%`;
-
-const adjustmentType = (item: FinancialLineItem): AdjustmentType | null => {
-    if (item.lineTag === 'Cancelled' || item.isCancelledLine || item.status === 'Cancelled') return 'Cancelled';
-    if (item.lineTag === 'Replaced') return 'Replaced';
-    if (item.lineTag === 'Realignment' || item.isRealignment) return 'Realignment';
-    if (item.lineTag === 'Savings' || item.isSavings) return 'Savings';
-    return null;
-};
-
-const lineLabel = (item: FinancialLineItem) => item.line.expenseParticular
-    || item.line.particulars || item.line.equipment || item.line.personnelPosition
-    || item.activityName || 'Financial item';
-
-const aggregate = (items: FinancialLineItem[], labelFor: (item: FinancialLineItem) => string) => {
-    const map = new Map<string, Bucket>();
-    items.forEach(item => {
-        const label = labelFor(item) || 'Unspecified';
-        const bucket = map.get(label) || { label, allocation: 0, obligation: 0, disbursement: 0 };
-        bucket.allocation += item.alloc;
-        bucket.obligation += item.obli;
-        bucket.disbursement += item.disb;
-        map.set(label, bucket);
-    });
-    return Array.from(map.values());
-};
 
 const SectionHeader = ({ title, action }: { title: string; action?: React.ReactNode }) => (
     <div className="fd-section-header"><h3>{title}</h3>{action}</div>
@@ -153,7 +114,7 @@ const Donut = ({ title, total, data }: {
 };
 
 const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
-    data, selectedYearProp, selectedOuProp, selectedTierProp, selectedFundTypeProp, scopeLabels,
+    data, selectedYearProp, selectedOuProp, selectedTierProp, selectedFundTypeProp, onDownloadReport,
 }) => {
     const { currentUser } = useAuth();
     const canViewMatrix = currentUser?.role === 'Super Admin'
@@ -167,69 +128,18 @@ const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
     const [breakdownPage, setBreakdownPage] = useState(1);
     const [expandedBreakdownRows, setExpandedBreakdownRows] = useState<Set<string>>(new Set());
     const [adjustmentPage, setAdjustmentPage] = useState(1);
-    const [isPowerPointExporting, setIsPowerPointExporting] = useState(false);
-    const [powerPointExportMessage, setPowerPointExportMessage] = useState<string | null>(null);
 
-    const filters = useMemo<FinancialAggregationFilters>(() => ({
-        year: selectedYear, operatingUnit: selectedOu, tier: selectedTier,
-        fundType: selectedFundType, includeTaggedExclusions: true,
-    }), [selectedYear, selectedOu, selectedTier, selectedFundType]);
+    const {
+        items, totals, componentRows, ouRows, monthly, adjustmentRows, savingsChart, realignmentChart,
+        obligationRate, disbursementEfficiency, unobligated, undisbursed, totalAdjustments,
+    } = useMemo(() => buildFinancialDashboardModel({
+        data, selectedYear, selectedOu, selectedTier, selectedFundType,
+    }), [data, selectedYear, selectedOu, selectedTier, selectedFundType]);
 
-    const items = useMemo(() => collectFinancialLineItems({
-        subprojects: data.subprojects || [],
-        activities: [...(data.trainings || []), ...(data.otherActivities || [])],
-        officeReqs: data.officeReqs || [], staffingReqs: data.staffingReqs || [],
-        otherProgramExpenses: data.otherProgramExpenses || [],
-    }, filters), [data, filters]);
-
-    const totals = useMemo(() => items.reduce((sum, item) => {
-        sum.allocation += item.alloc; sum.obligation += item.obli; sum.disbursement += item.disb;
-        const type = adjustmentType(item); const excluded = item.excludedTargetAllocation || 0;
-        if (type === 'Savings') sum.savings += excluded;
-        if (type === 'Realignment') sum.realignment += excluded;
-        if (type === 'Cancelled') sum.cancelled += excluded;
-        return sum;
-    }, { allocation: 0, obligation: 0, disbursement: 0, savings: 0, realignment: 0, cancelled: 0 }), [items]);
-
-    const componentRows = useMemo(() => {
-        const map = new Map(aggregate(items, item => item.component).map(row => [row.label, row]));
-        return FINANCIAL_COMPONENTS.map(label => map.get(label) || { label, allocation: 0, obligation: 0, disbursement: 0 });
-    }, [items]);
-    const ouRows = useMemo(() => aggregate(items, item => item.operatingUnit || 'Unspecified')
-        .filter(row => row.allocation || row.obligation || row.disbursement)
-        .sort((a, b) => b.allocation - a.allocation || a.label.localeCompare(b.label)), [items]);
     const isGeographicView = view !== 'component' && view !== 'operatingUnit';
     const geographicRows = useMemo(() => isGeographicView
         ? buildFinancialGeographicHierarchy(items, data.ipos || [], view)
         : [], [data.ipos, isGeographicView, items, view]);
-
-    const monthly = useMemo(() => {
-        let cumulativeObligation = 0, cumulativeDisbursement = 0;
-        return MONTHS.map((month, index) => {
-            const obligation = items.reduce((sum, item) => sum + item.obligationByMonth[index], 0);
-            const disbursement = items.reduce((sum, item) => sum + item.disbursementByMonth[index], 0);
-            cumulativeObligation += obligation; cumulativeDisbursement += disbursement;
-            return { month, obligation, disbursement, cumulativeObligation, cumulativeDisbursement };
-        });
-    }, [items]);
-
-    const adjustmentRows = useMemo<AdjustmentRow[]>(() => items.flatMap((item, index) => {
-        const type = adjustmentType(item), amount = item.excludedTargetAllocation || 0;
-        return !type || !amount ? [] : [{
-            id: `${item.sourceType}-${item.recordId || index}-${item.line.id || index}`,
-            type, component: item.component, source: lineLabel(item), amount,
-            reason: item.line.adjustmentReason || '—',
-        }];
-    }).sort((a, b) => b.amount - a.amount || a.source.localeCompare(b.source)), [items]);
-
-    const adjustmentChart = (type: AdjustmentType) => FINANCIAL_COMPONENTS.map(component => ({
-        label: component,
-        value: items.reduce((sum, item) => adjustmentType(item) === type && item.component === component
-            ? sum + (item.excludedTargetAllocation || 0) : sum, 0),
-        color: COMPONENT_COLORS[component],
-    }));
-    const savingsChart = useMemo(() => adjustmentChart('Savings'), [items]);
-    const realignmentChart = useMemo(() => adjustmentChart('Realignment'), [items]);
 
     const breakdownRows = view === 'component' ? componentRows : view === 'operatingUnit' ? ouRows : geographicRows;
     const breakdownPages = Math.max(1, Math.ceil(breakdownRows.length / PAGE_SIZE));
@@ -240,16 +150,11 @@ const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
         : [], [expandedBreakdownRows, geographicRows, isGeographicView, shownBreakdown]);
     const shownAdjustments = adjustmentRows.slice((adjustmentPage - 1) * PAGE_SIZE, adjustmentPage * PAGE_SIZE);
 
-    useEffect(() => setBreakdownPage(1), [view, filters]);
-    useEffect(() => setExpandedBreakdownRows(new Set()), [view, filters]);
+    useEffect(() => setBreakdownPage(1), [view, selectedYear, selectedOu, selectedTier, selectedFundType]);
+    useEffect(() => setExpandedBreakdownRows(new Set()), [view, selectedYear, selectedOu, selectedTier, selectedFundType]);
     useEffect(() => setBreakdownPage(page => Math.min(page, breakdownPages)), [breakdownPages]);
     useEffect(() => setAdjustmentPage(page => Math.min(page, adjustmentPages)), [adjustmentPages]);
 
-    const obligationRate = rate(totals.obligation, totals.allocation);
-    const disbursementEfficiency = rate(totals.disbursement, totals.obligation);
-    const unobligated = totals.allocation - totals.obligation;
-    const undisbursed = totals.obligation - totals.disbursement;
-    const totalAdjustments = totals.savings + totals.realignment + totals.cancelled;
     const toggleBreakdownRow = (key: string) => {
         setExpandedBreakdownRows(current => {
             const next = new Set(current);
@@ -259,47 +164,11 @@ const FinancialDashboard: React.FC<FinancialDashboardProps> = ({
         });
     };
 
-    const exportPptx = async () => {
-        if (isPowerPointExporting) return;
-        if (typeof PptxGenJS === 'undefined') {
-            setPowerPointExportMessage('PowerPoint export library is still loading. Please try again in a moment.');
-            return;
-        }
-        if (items.length === 0 && totalAdjustments === 0) {
-            setPowerPointExportMessage('No financial dashboard data is available for the current filter selection.');
-            return;
-        }
-
-        setIsPowerPointExporting(true);
-        setPowerPointExportMessage(null);
-        try {
-            await generateFinancialPowerPoint({
-                selectedYear: scopeLabels?.years || selectedYear,
-                selectedOu: scopeLabels?.operatingUnits || selectedOu,
-                selectedTier: scopeLabels?.tiers || selectedTier,
-                selectedFundType: scopeLabels?.fundTypes || selectedFundType,
-                selectedFundSource: scopeLabels?.fundSources,
-                totals,
-                componentRows,
-                monthlyRows: monthly,
-                savingsByComponent: savingsChart,
-                realignmentByComponent: realignmentChart,
-            });
-            setPowerPointExportMessage('PowerPoint file generated successfully.');
-        } catch (error) {
-            console.error('Financial PowerPoint export failed:', error);
-            setPowerPointExportMessage('PowerPoint export failed. Please refresh the dashboard and try again.');
-        } finally {
-            setIsPowerPointExporting(false);
-        }
-    };
-
     return <div className="fd-dashboard dashboard-view animate-fadeIn">
         <header className="fd-page-header"><h1>Financial Performance</h1>
             <div className="fd-export-group">
-                {powerPointExportMessage && <span className="fd-export-message" role="status">{powerPointExportMessage}</span>}
-                <button type="button" className="btn btn-primary fd-export" onClick={exportPptx} disabled={isPowerPointExporting}>
-                    <Download /><span>{isPowerPointExporting ? 'Generating...' : 'Generate PowerPoint'}</span>
+                <button type="button" className="btn btn-primary fd-export" aria-label="Download Report" title="Download Report" disabled={!onDownloadReport} onClick={() => onDownloadReport?.()}>
+                    <Download aria-hidden="true" /><span>Download Report</span>
                 </button>
             </div>
         </header>

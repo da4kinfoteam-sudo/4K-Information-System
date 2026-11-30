@@ -17,6 +17,10 @@ import type { DashboardPageKey } from '../lib/appNavigation';
 import { DashboardScopeFilterPanel, useDashboardScopeFilters } from './ui/DashboardScopeFilters';
 import { annualScope, dashboardScopeLabels, matchesDashboardScope, selectionScalar, selectionValues } from '../lib/dashboardScope';
 import { LoadingState } from './ui/enterprise';
+import { useAuth } from '../contexts/AuthContext';
+import { dashboardScopeKey } from '../lib/dashboardScope';
+import type { DashboardReportSettings, DashboardReportSource, ReportAccess } from '../lib/consolidatedReportTypes';
+const DashboardReportDialog = React.lazy(() => import('./ui/DashboardReportDialog'));
 
 export interface DashboardsPageProps {
     activePage: DashboardPageKey;
@@ -43,8 +47,10 @@ export interface DashboardsPageProps {
 }
 
 const DashboardsPage: React.FC<DashboardsPageProps> = (props) => {
+    const { currentUser, hasAccess, getVisibilityScope } = useAuth();
     const { onDataScopeChange } = props;
     const activeTab = props.activePage;
+    const [reportRequest, setReportRequest] = useState<{ source: DashboardReportSource; settings: DashboardReportSettings } | null>(null);
     const [modalData, setModalData] = useState<{ title: string; items: ModalItem[] } | null>(null);
     const references = props.fundSources || [];
     const sourceRecords = useMemo(() => [...props.subprojects, ...props.trainings, ...props.otherActivities, ...props.officeReqs, ...props.staffingReqs, ...props.otherProgramExpenses], [props.subprojects, props.trainings, props.otherActivities, props.officeReqs, props.staffingReqs, props.otherProgramExpenses]);
@@ -67,6 +73,17 @@ const DashboardsPage: React.FC<DashboardsPageProps> = (props) => {
     const selectedTier = selectionScalar(scope.tiers), selectedFundType = selectionScalar(scope.fundTypes);
     const selectedYears = selectionValues(scope.years), selectedOus = selectionValues(scope.operatingUnits);
     const scopeLabels = dashboardScopeLabels(scope, references, sourceRecords);
+    const reportAccess: ReportAccess = {
+        actorId: currentUser ? String(currentUser.id) : '', operatingUnit: currentUser?.operatingUnit || '',
+        dashboard: { view: hasAccess('Dashboards', 'view'), allOus: getVisibilityScope('Dashboards') === 'All' },
+        lod: { view: hasAccess('Level of Development', 'view'), allOus: getVisibilityScope('Level of Development') === 'All' },
+        gad: { view: hasAccess('Gender and Development', 'view'), allOus: getVisibilityScope('Gender and Development') === 'All' },
+    };
+    const reportLiveKey = JSON.stringify([activeTab, activeTab === 'IPO Level of Development' ? null : dashboardScopeKey(scope), reportAccess, Boolean(dcfFilters.loading), dcfFilters.error, Boolean(props.programDataLoading), props.programDataError, currentUser?.password]);
+    const openReport = (settings: DashboardReportSettings = {}) => {
+        if (!currentUser || !reportAccess.dashboard.view) return;
+        setReportRequest({ source: activeTab as DashboardReportSource, settings });
+    };
     const filteredData = useMemo(() => {
         // Deep sanitization helper: ensures array exists and filters out null/undefined items inside it
         const sanitizeDetails = (items: any[] | undefined) => (items || []).filter(i => i);
@@ -149,6 +166,7 @@ const DashboardsPage: React.FC<DashboardsPageProps> = (props) => {
                         onSelectActivity={props.onSelectActivity}
                         setExternalFilters={props.setExternalFilters}
                         navigateTo={props.navigateTo}
+                        onDownloadReport={openReport}
                     />
                 )}
                 {activeTab === 'Financial' && (
@@ -159,6 +177,7 @@ const DashboardsPage: React.FC<DashboardsPageProps> = (props) => {
                         selectedOuProp={selectedOu}
                         selectedTierProp={selectedTier}
                         selectedFundTypeProp={selectedFundType}
+                        onDownloadReport={openReport}
                     />
                 )}
                 {activeTab === 'SCAD' && <SCADDashboard ipos={filteredData.ipos} />}
@@ -184,9 +203,10 @@ const DashboardsPage: React.FC<DashboardsPageProps> = (props) => {
                         selectedFundType={selectedFundType}
                         navigateTo={props.navigateTo}
                         onSelectAssessment={props.onSelectGadAssessment}
+                        onDownloadReport={openReport}
                     />
                 )}
-                {activeTab === 'IPO Level of Development' && <IPOLevelDashboard onSelectLodIpo={props.onSelectLodIpo} />}
+                {activeTab === 'IPO Level of Development' && <IPOLevelDashboard onSelectLodIpo={props.onSelectLodIpo} onDownloadReport={openReport} />}
                 {activeTab === 'Nutrition' && <NutritionDashboard />}
                 {activeTab === 'Farm Productivity and Income' && (
                     <FarmProductivityDashboard
@@ -202,6 +222,7 @@ const DashboardsPage: React.FC<DashboardsPageProps> = (props) => {
                         onSelectSubproject={props.onSelectSubproject}
                         onSelectIpo={props.onSelectIpo}
                         onSelectMarketingPartner={props.onSelectMarketingPartner}
+                        onDownloadReport={openReport}
                     />
                 )}
                 {activeTab === 'Awards and Rankings' && (
@@ -211,6 +232,11 @@ const DashboardsPage: React.FC<DashboardsPageProps> = (props) => {
                     />
                 )}
             </>}</div>
+            {reportRequest && currentUser && <React.Suspense fallback={<LoadingState title="Opening report download" />}><DashboardReportDialog
+                source={reportRequest.source} scope={scope} settings={reportRequest.settings} references={references}
+                access={reportAccess} actor={{ id: currentUser.id, password: currentUser.password || '' }}
+                liveKey={reportLiveKey} onClose={() => setReportRequest(null)}
+            /></React.Suspense>}
             
             {modalData && (
                 <div className="dashboard-modal-backdrop" onClick={() => setModalData(null)}>

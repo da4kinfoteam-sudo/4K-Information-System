@@ -41,6 +41,23 @@ try{
             assert(await summary().evaluate(el=>!!(el.compareDocumentPosition(document.querySelector('.lod-monitoring-card'))&Node.DOCUMENT_POSITION_FOLLOWING)));
             assert.equal(await page.evaluate(()=>window.fixture.requests.filter(row=>row.table==='ipos').length),2,'IPO registry must page past 500');
         });
+        await check('report action records local assessment and geographic/status/level controls without changing existing exports',async()=>{
+            const report=page.getByRole('button',{name:'Download Report',exact:true});
+            await report.click();assert.deepEqual(await page.evaluate(()=>window.fixture.reports.at(-1)),{lod:{year:'2026',region:'All',province:'All',status:'All',level:'All'}});
+            await page.locator('#lod-region-filter').selectOption('Region I (Ilocos Region)');
+            await page.locator('#lod-province-filter').selectOption('Benguet');
+            await page.locator('#lod-status-filter').selectOption('Improved');await page.locator('#lod-level-filter').selectOption('4');
+            await report.click();assert.deepEqual(await page.evaluate(()=>window.fixture.reports.at(-1)),{lod:{year:'2026',region:'Region I (Ilocos Region)',province:'Benguet',status:'Improved',level:'4'}});
+            await page.locator('#lod-region-filter').selectOption('All');await page.locator('#lod-province-filter').selectOption('All');
+            await page.locator('#lod-status-filter').selectOption('All');await page.locator('#lod-level-filter').selectOption('All');
+            await page.locator('#lod-year-filter').selectOption('All');await waitReady();await report.click();assert.equal(await page.evaluate(()=>window.fixture.reports.at(-1).lod.year),'All');
+            await page.locator('#lod-year-filter').selectOption('2026');await waitReady();
+            await page.evaluate(()=>window.setReportEnabled(false));await page.waitForFunction(()=>document.querySelector('.lod-dashboard-hero button').disabled);
+            assert.equal(await report.isDisabled(),true);await page.evaluate(()=>window.setReportEnabled(true));await report.waitFor();
+            assert.equal(await report.isDisabled(),false);
+            await page.evaluate(()=>{window.fixture.mode='error';dispatchEvent(new Event('focus'))});await page.getByRole('status').filter({hasText:'Disposable LOD read failure'}).waitFor();assert.equal(await report.isDisabled(),true);
+            await page.evaluate(()=>{window.fixture.mode='success';dispatchEvent(new Event('focus'))});await waitReady();assert.equal(await report.isDisabled(),false);
+        });
         await check('progression contains only Level 1–5 series and no zero average for unassessed years',async()=>{
             const chart=page.locator('.lod-chart-card').filter({has:page.getByRole('heading',{name:'LOD Progression Over Time',exact:true})});const legend=await chart.locator('.lod-chart-legend').innerText();assert.doesNotMatch(legend,/For Assessment|Incomplete|Dropped/);assert.equal(await chart.locator('.recharts-bar').count(),5);assert.doesNotMatch(await chart.locator('.recharts-xAxis').first().textContent(),/2024/);
         });
