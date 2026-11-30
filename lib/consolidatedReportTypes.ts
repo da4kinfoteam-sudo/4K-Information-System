@@ -72,4 +72,5 @@ export interface ConsolidatedDashboardReport {
     fileName: string;
     slides: ReportSlide[];
     warnings: string[];
+    overviewOnly?: boolean;
 }

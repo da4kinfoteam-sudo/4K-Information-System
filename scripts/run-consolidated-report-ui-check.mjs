@@ -120,11 +120,14 @@ try {
         const zip = await JSZip.loadAsync(await readFile(target));
         const slideFiles = Object.keys(zip.files).filter(name => /^ppt\/slides\/slide\d+\.xml$/.test(name));
         const xml = (await Promise.all(slideFiles.map(name => zip.file(name).async('string')))).join('\n');
-        for (const text of ['Physical Performance Scorecard', 'Financial Snapshot', 'GAD Assessment And Financial Attribution', 'Level Of Development', 'Farm Productivity And Income']) assert(xml.includes(text), `${source}:${text}`);
+        for (const text of ['Physical Performance Scorecard', 'Financial Snapshot', 'GAD Financial Attribution', 'Level Of Development', 'Farm Productivity And Income']) assert(xml.includes(text), `${source}:${text}`);
         assert(!xml.includes('synthetic-only'), 'Account proof must not enter report');
-        assert(xml.includes('Synthetic Rice'), 'FPI receives real commodity rows, not an empty placeholder model');
+        assert(!xml.includes('Synthetic Rice'), 'Commodity detail rows stay in the dashboard, not the overview deck');
+        assert(xml.includes('4.8 MT'), 'FPI overview retains aggregated actual crop yield');
         assert(xml.includes('Training Actual Participants'), 'GAD includes the recorded training sex distribution');
-        assert(xml.includes('Reported Inclusion Accomplishments'), 'recorded inclusion information is included');
+        assert(!xml.includes('<a:tbl>'), 'Overview deck has no native tables');
+        assert.equal(slideFiles.length, 17, 'One-year overview stays concise regardless of list rows');
+        assert(!xml.includes('Synthetic IPO '), 'Per-IPO monitoring and membership records are not exported');
         assert(!xml.includes('Cagayan Valley Region'), 'Sample regional title must not carry over');
         generated.push({ source, slides: slideFiles.length, path: target });
         await close();

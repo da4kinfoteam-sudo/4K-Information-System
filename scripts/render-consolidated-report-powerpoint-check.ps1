@@ -93,6 +93,8 @@ try {
         $pdfPath = Join-Path $destination 'native-report.pdf'
         $presentation.SaveCopyAs($pdfPath, 32)
     }
+    if ($tables -eq 0) { $edits.Table = $null }
+    if ($charts -eq 0) { $edits.Chart = $null }
     if ($VerifyEdits -and ($edits.Values -contains $false)) { throw 'A required native edit check was not exercised.' }
     if ((Get-FileHash -LiteralPath $absolutePath -Algorithm SHA256).Hash -ne $sourceHash) { throw 'The source presentation was unexpectedly modified.' }
     $receipt = @{ Source = $absolutePath; SourceSha256 = $sourceHash; Slides = $presentation.Slides.Count; NativeCharts = $charts; NativeTables = $tables; TextOverflows = @($overflow); Output = $destination; Pdf = $pdfPath; NativeEditChecks = $edits }

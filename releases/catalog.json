@@ -1,8 +1,27 @@
 {
   "schemaVersion": 1,
   "product": "4kis",
-  "currentReleaseId": "consolidated-dashboard-report",
+  "currentReleaseId": "report-overview-official-logo",
   "releases": [
+    {
+      "id": "report-overview-official-logo",
+      "version": "1.10.1",
+      "kind": "fix",
+      "title": "Concise dashboard reports and official logo correction",
+      "releaseDate": "2026-11-30",
+      "pr": 110,
+      "sections": {
+        "Fixed": [
+          "Dashboard presentations now contain overview cards and charts without detailed table pages or duplicate summaries.",
+          "Every slide header, cover and closing uses the unchanged official 4KIS logo from the application."
+        ],
+        "Improved": [
+          "The standard single-year report is reduced from 46 to 17 slides while preserving the applied filters, existing calculations and editable chart data.",
+          "GAD financial attribution is summarized in cards; the three sex-disaggregated charts share one slide."
+        ],
+        "Affected Pages": ["Physical Dashboard", "Financial Dashboard", "GAD Dashboard", "IPO Level of Development Dashboard", "Farm Productivity and Income Dashboard", "System Information"]
+      }
+    },
     {
       "id": "consolidated-dashboard-report",
       "version": "1.10.0",
