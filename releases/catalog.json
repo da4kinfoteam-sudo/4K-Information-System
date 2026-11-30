@@ -9,7 +9,7 @@
       "kind": "feature",
       "title": "Consolidated dashboard report export",
       "releaseDate": "2026-11-30",
-      "pr": null,
+      "pr": 109,
       "sections": {
         "Added": [
           "Download Report combines Physical, Financial, GAD, IPO Level of Development and Farm Productivity and Income information into one editable PowerPoint.",
