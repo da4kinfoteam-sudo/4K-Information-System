@@ -1,3 +1,5 @@
+import { ProgramUacsFields } from './ProgramUacsFields';
+import { sameProgramUacsSelection, validateProgramUacsSelection } from '../../lib/programUacsSelection';
 import { DcfRevisionHistory } from '../shared/DcfRevisionHistory';
 import { FundYearField } from '../ui/FundYearField';
 import { ActualDatePicker } from '../ui/ActualDatePicker';
@@ -6,7 +8,7 @@ import { validateDcfForm } from '../../lib/dcfFormDrafts';
 // Author: 4K 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { MonthYearPicker } from '../ui/MonthYearPicker';
-import { StaffingRequirement, StaffingExpense, operatingUnits, fundTypes, tiers, objectTypes, FundType, Tier, ObjectType, otherActivityComponents, RefFundSource } from '../../constants';
+import { StaffingRequirement, StaffingExpense, operatingUnits, fundTypes, tiers, FundType, Tier, ObjectType, otherActivityComponents, RefFundSource } from '../../constants';
 import { formatCurrency } from '../reports/ReportUtils';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLogAction } from '../../hooks/useLogAction';
@@ -242,6 +244,7 @@ const StaffingRequirementDetail: React.FC<StaffingRequirementDetailProps> = ({ i
         adjustmentReason: '',
     };
     const [currentExpense, setCurrentExpense] = useState(initialExpenseState);
+    const [uacsEditorVersion, setUacsEditorVersion] = useState(0);
     const [selectedParticular, setSelectedParticular] = useState('');
     const [isExpenseScheduleOpen, setIsExpenseScheduleOpen] = useState(false);
     const [editingExpenseId, setEditingExpenseId] = useState<number | null>(null);
@@ -298,27 +301,6 @@ const StaffingRequirementDetail: React.FC<StaffingRequirementDetailProps> = ({ i
             setCurrentExpense(prev => ({ ...prev, obligationDate: `${formData.fundYear}-01-01` }));
         }
     }, [formData.fundYear, currentExpense.obligationDate, editingExpenseId]);
-
-    const availableUacsCodes = useMemo(() => {
-        const codes: { [key: string]: string } = {};
-        const ot = currentExpense.objectType;
-        
-        if (selectedParticular) {
-            if (uacsCodes[ot]?.[selectedParticular]) {
-                Object.assign(codes, uacsCodes[ot][selectedParticular]);
-            }
-        } else if (uacsCodes[ot]) {
-            Object.values(uacsCodes[ot]).forEach(particularCodes => {
-                Object.assign(codes, particularCodes);
-            });
-        }
-        return codes;
-    }, [uacsCodes, currentExpense.objectType, selectedParticular]);
-
-    const selectedUacsDesc = useMemo(() => {
-        if (!currentExpense.uacsCode) return '';
-        return availableUacsCodes[currentExpense.uacsCode] || '';
-    }, [currentExpense.uacsCode, availableUacsCodes]);
 
     // Reset form data and hydrate expenses list (including legacy fix) when item changes
     useEffect(() => {
@@ -381,6 +363,8 @@ const StaffingRequirementDetail: React.FC<StaffingRequirementDetailProps> = ({ i
     };
 
     const handleAddExpense = async () => {
+        const originalExpense = originalExpensesList.find(expense => expense.id === editingExpenseId);
+        const unchangedReference = sameProgramUacsSelection(currentExpense, originalExpense);
         const requiredFields = [
             { name: 'expenseParticular', label: 'Particular' },
             { name: 'uacsCode', label: 'UACS Code' },
@@ -388,7 +372,7 @@ const StaffingRequirementDetail: React.FC<StaffingRequirementDetailProps> = ({ i
             { name: 'amount', label: 'Amount' }
         ];
 
-        const missing = requiredFields.filter(f => !currentExpense[f.name as keyof typeof currentExpense]);
+        const missing = requiredFields.filter(f => !(f.name === 'expenseParticular' && currentExpense.uacsCode && unchangedReference) && !currentExpense[f.name as keyof typeof currentExpense]);
         if (missing.length > 0) {
             setValidationErrors(missing.map(f => f.name));
             alert(`The following financial fields are missing: ${missing.map(f => f.label).join(', ')}`);
@@ -399,6 +383,9 @@ const StaffingRequirementDetail: React.FC<StaffingRequirementDetailProps> = ({ i
             alert('A short reason is required when adding a cancelled, realignment, or savings financial item.');
             return;
         }
+
+        const uacsError = validateProgramUacsSelection(uacsCodes, currentExpense, originalExpense);
+        if (uacsError) { alert(uacsError); return; }
 
         const newExpenseData: StaffingExpense = ensureOriginalBudgetSnapshot(normalizeBudgetLineStatus({
             id: editingExpenseId || createStaffingExpenseId(expensesList.map(expense => expense.id)),
@@ -435,12 +422,14 @@ const StaffingRequirementDetail: React.FC<StaffingRequirementDetailProps> = ({ i
             }
         }
         
+        setUacsEditorVersion(version => version + 1);
         setCurrentExpense(initialExpenseState);
         setSelectedParticular('');
         setIsExpenseScheduleOpen(false);
     };
 
     const handleEditExpense = (expense: StaffingExpense) => {
+        setUacsEditorVersion(version => version + 1);
         const normalizedExpense = normalizeBudgetLineStatus(expense);
         setEditingExpenseId(normalizedExpense.id);
         setCurrentExpense({
@@ -492,6 +481,7 @@ const StaffingRequirementDetail: React.FC<StaffingRequirementDetailProps> = ({ i
     };
 
     const handleCancelExpenseEdit = () => {
+        setUacsEditorVersion(version => version + 1);
         setEditingExpenseId(null);
         setCurrentExpense(initialExpenseState);
         setSelectedParticular('');
@@ -573,6 +563,10 @@ const StaffingRequirementDetail: React.FC<StaffingRequirementDetailProps> = ({ i
         }
 
         const normalizedExpensesList = normalizeStaffingExpenses(expensesList);
+        if (editMode === 'details') {
+            const uacsError = normalizedExpensesList.map(expense => validateProgramUacsSelection(uacsCodes, expense, originalExpensesList.find(original => original.id === expense.id))).find(Boolean);
+            if (uacsError) { alert(uacsError); return; }
+        }
 
         if (normalizedExpensesList.length === 0) {
             alert("At least one financial requirement item is required.");
@@ -774,67 +768,13 @@ const StaffingRequirementDetail: React.FC<StaffingRequirementDetailProps> = ({ i
                                     {editingExpenseId ? 'Edit Financial Item' : 'Add Financial Item'}
                                 </h4>
                                 <div className="program-form-grid program-form-grid--four">
-                                    <div><label className="form-label">Object Type</label><select name="objectType" value={currentExpense.objectType} onChange={handleExpenseChange} className={getInputClasses('objectType')}>{objectTypes.map(t => <option key={t} value={t}>{t}</option>)}</select></div>
-                                    <div><label className="form-label">Particular <span className="form-required">*</span></label><select value={selectedParticular} onChange={e => { setSelectedParticular(e.target.value); setCurrentExpense(prev => ({...prev, uacsCode: ''})); if (validationErrors.includes('expenseParticular')) setValidationErrors(prev => prev.filter(err => err !== 'expenseParticular')); }} className={getInputClasses('expenseParticular')}><option value="">Select</option>{uacsCodes[currentExpense.objectType] && Object.keys(uacsCodes[currentExpense.objectType]).map(p => <option key={p} value={p}>{p}</option>)}</select></div>
-                                    <div>
-                                        <label className="form-label">UACS Code <span className="form-required">*</span></label>
-                                        <input 
-                                            list="uacs-codes-list-detail"
-                                            name="uacsCode" 
-                                            value={currentExpense.uacsCode} 
-                                            onChange={(e) => {
-                                                const code = e.target.value;
-                                                let part = selectedParticular;
-                                                
-                                                // Auto-select particular if a valid code is entered
-                                                if (code && uacsCodes[currentExpense.objectType]) {
-                                                    const trimmedCode = code.trim();
-                                                    let foundParticular = '';
-
-                                                    // First check if the code exists in the CURRENT selected particular (optimization)
-                                                    if (selectedParticular && uacsCodes[currentExpense.objectType][selectedParticular] && uacsCodes[currentExpense.objectType][selectedParticular][trimmedCode]) {
-                                                        foundParticular = selectedParticular;
-                                                    } else {
-                                                        // Search all particulars
-                                                        for (const [particular, codes] of Object.entries(uacsCodes[currentExpense.objectType])) {
-                                                            if (codes[trimmedCode]) {
-                                                                foundParticular = particular;
-                                                                break;
-                                                            }
-                                                        }
-                                                    }
-
-                                                    if (foundParticular) {
-                                                        part = foundParticular;
-                                                        if (foundParticular !== selectedParticular) {
-                                                            setSelectedParticular(foundParticular);
-                                                        }
-                                                    }
-                                                }
-                                                
-                                                setCurrentExpense(prev => ({ ...prev, uacsCode: code, expenseParticular: part }));
-                                                if (validationErrors.includes('uacsCode')) {
-                                                    setValidationErrors(prev => prev.filter(err => err !== 'uacsCode'));
-                                                }
-                                            }} 
-                                            className={getInputClasses('uacsCode')} 
-                                            placeholder="Search or select UACS Code"
-                                        />
-                                        <datalist id="uacs-codes-list-detail">
-                                            {Object.entries(availableUacsCodes).map(([code, desc]) => (
-                                                <option key={code} value={code}>{code} - {desc}</option>
-                                            ))}
-                                        </datalist>
-                                    </div>
-                                    <div>
-                                        <label className="form-label">Description</label>
-                                        <input 
-                                            type="text" 
-                                            value={selectedUacsDesc} 
-                                            readOnly 
-                                            className={`${commonInputClasses} form-control--readonly`} 
-                                        />
-                                    </div>
+                                    <div className="program-form-grid__full"><ProgramUacsFields key={uacsEditorVersion} references={uacsCodes}
+                                    value={{ objectType: currentExpense.objectType, expenseParticular: selectedParticular, uacsCode: currentExpense.uacsCode }}
+                                    onChange={selection => {
+                                        setSelectedParticular(selection.expenseParticular);
+                                        setCurrentExpense(previous => ({ ...previous, ...selection }));
+                                        setValidationErrors(previous => previous.filter(field => !['objectType', 'particular', 'expenseParticular', 'uacsCode'].includes(field)));
+                                    }} /></div>
                                     <div>
                                         <label className="form-label">Obligation Date <span className="form-required">*</span></label>
                                         <MonthYearPicker 

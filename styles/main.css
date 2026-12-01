@@ -14998,6 +14998,13 @@ button.bar1-drilldown-card:focus-visible {
   min-width: 0;
 }
 
+@media (min-width: 768px) {
+  .program-form-grid.program-uacs-fields {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 2fr);
+    align-items: start;
+  }
+}
+
 .form-check-group {
   align-items: center;
   display: flex;

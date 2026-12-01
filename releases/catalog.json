@@ -1,8 +1,28 @@
 {
   "schemaVersion": 1,
   "product": "4kis",
-  "currentReleaseId": "report-overview-official-logo",
+  "currentReleaseId": "program-management-uacs-controls",
   "releases": [
+    {
+      "id": "program-management-uacs-controls",
+      "version": "1.10.2",
+      "kind": "fix",
+      "title": "Program Management UACS selection correction",
+      "releaseDate": "2026-12-01",
+      "pr": null,
+      "sections": {
+        "Fixed": [
+          "Selecting a Particular no longer automatically assigns its first UACS code; new selections stay blank until explicitly chosen.",
+          "Opening the UACS dropdown shows all eligible choices instead of filtering by the displayed saved code.",
+          "Unrelated edits retain saved legacy UACS codes and existing reported financial entries."
+        ],
+        "Improved": [
+          "Office Requirements, Staffing Requirements and Other Expenses use consistent searchable Particular and UACS controls with combined code and description labels.",
+          "Changing a classification clears dependent selections, while choosing the same classification preserves them."
+        ],
+        "Affected Pages": ["Office Requirements", "Staffing Requirements", "Other Expenses", "Subproject Budget Items", "Activity Budget Items", "System Information"]
+      }
+    },
     {
       "id": "report-overview-official-logo",
       "version": "1.10.1",
