@@ -2,6 +2,7 @@ import type { Activity, User } from '../constants';
 import { dcfChangedFields, persistDcfMutation, type DcfMutationRequest } from './dcfMutation';
 import { supabase } from '../supabaseClient';
 import { requireIndependentTargetSupport } from './budgetTargetPersistence';
+import { getNewActivityFundingError } from './activitySupplementalBudget';
 
 export interface RepeatingCreateAttempt {
     payload: Omit<Activity, 'id'>;
@@ -22,6 +23,8 @@ export async function persistRepeatingActivity(attempt: RepeatingCreateAttempt, 
         attempt.uncertain = false;
         return attempt.confirmed;
     }
+    const fundingIssue = getNewActivityFundingError(attempt.payload);
+    if (fundingIssue) throw new Error(fundingIssue);
     await requireIndependentTargetSupport(attempt.payload.expenses || []);
     attempt.uncertain = true;
     attempt.request ||= {};

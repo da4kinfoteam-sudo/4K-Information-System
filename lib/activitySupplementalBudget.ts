@@ -66,6 +66,12 @@ export const getActiveActivitySupplementalSources = (parent: Partial<Activity>) 
 )];
 export const isOriginalActivityBudgetLocked = (parent: Partial<Activity>) => parent.status !== 'Proposed' || !!parent.original_budget_snapshot;
 export const hasWholeActivityFundingOrigin = (parent: Partial<Activity>) => !!parent.isSavings || !!parent.isRealignment;
+export const getNewActivityFundingError = (parent: Partial<Activity>): string | null => {
+    if (!hasWholeActivityFundingOrigin(parent)) return null;
+    const funded = Array.isArray(parent.expenses) && parent.expenses.some(row => row && isActiveActivityBudgetExpense(row, parent)
+        && Number.isFinite(Number(row.amount)) && Number(row.amount) > 0);
+    return funded ? null : 'Add at least one active expense with an amount greater than zero before creating a Savings or Realignment activity.';
+};
 export const getActivityEditableBudgetExpenses = (parent: Partial<Activity>, creating = false) => {
     const wholeOriginEditable = hasWholeActivityFundingOrigin(parent) && (creating || !isOriginalActivityBudgetLocked(parent));
     return (parent.expenses || []).filter(row => wholeOriginEditable ? !isNewSupplementalExpense(row) : !isSupplementalExpense(row, parent));

@@ -1,5 +1,6 @@
 import type { User } from '../constants';
 import { persistDcfMutation, readDcfState, type DcfMutationRequest } from './dcfMutation';
+import { getNewActivityFundingError } from './activitySupplementalBudget';
 
 export type DcfImportEntity = 'subprojects' | 'activities' | 'office_requirements' | 'staffing_requirements' | 'other_program_expenses';
 type ImportRow = Record<string, any>;
@@ -19,7 +20,7 @@ const pmFields = ['uid', 'operatingUnit', 'fundYear', 'fundType', 'tier', 'fundS
     ...['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].flatMap(month => ['disbursement' + month, 'actualDisbursement' + month])];
 const importFields = {
     subprojects: [...commonFields, 'name', 'location', 'indigenousPeopleOrganization', 'ipo_id', 'details', 'subprojectCommodities', 'packageType', 'startDate', 'estimatedCompletionDate', 'actualCompletionDate', 'actualMaleBeneficiaries', 'actualFemaleBeneficiaries', 'actualFourPsBeneficiaries', 'remarks'],
-    activities: [...commonFields, 'type', 'component', 'name', 'activity_title', 'date', 'description', 'location', 'participatingIpos', 'participating_ipo_ids', 'participantsMale', 'participantsFemale', 'facilitator', 'expenses'],
+    activities: [...commonFields, 'type', 'component', 'name', 'activity_title', 'date', 'description', 'location', 'participatingIpos', 'participating_ipo_ids', 'participantsMale', 'participantsFemale', 'facilitator', 'expenses', 'isSavings', 'isRealignment'],
     office_requirements: [...pmFields, 'equipment', 'specs', 'purpose', 'numberOfUnits', 'pricePerUnit'],
     staffing_requirements: [...pmFields, 'personnelPosition', 'position', 'component', 'salaryGrade', 'annualSalary', 'personnelType', 'expenses', 'hiringStatus'],
     other_program_expenses: [...pmFields, 'particulars', 'amount', 'obligatedAmount'],
@@ -134,6 +135,10 @@ export async function persistDcfImportRows<T extends ImportRow>(options: {
                 }
             }
             if (!attempt) {
+                if (options.entityType === 'activities') {
+                    const fundingIssue = getNewActivityFundingError(row);
+                    if (fundingIssue) throw new Error(fundingIssue);
+                }
                 const changes = dcfImportBusinessChanges(options.entityType, { ...row, uid: currentUid });
                 const reason = options.reason.trim();
                 if (!reason) throw new Error('An import reason is required for intentional actuals and any policy override.');

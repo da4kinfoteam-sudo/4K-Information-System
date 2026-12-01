@@ -1,7 +1,7 @@
 // Author: 4K
 import React from 'react';
 import { getActivityDisplayTitle, normalizeActivityTitle } from '../../lib/activityTitles';
-import { getActivityBudgetSummary, getActivityExpenseFundingLabel, getActivityParentFundingLabel, isSupplementalExpense, parseActivityParentFundingFlags } from '../../lib/activitySupplementalBudget';
+import { getActivityBudgetSummary, getActivityExpenseFundingLabel, getActivityParentFundingLabel, getNewActivityFundingError, isSupplementalExpense, parseActivityParentFundingFlags } from '../../lib/activitySupplementalBudget';
 import { 
     Subproject, Activity, IPO, Commodity, OfficeRequirement, StaffingRequirement, OtherProgramExpense,
     SubprojectDetail, ActivityExpense, fundTypes, tiers, objectTypes, ObjectType, philippineRegions, operatingUnits, Tier, FundType, RefFundSource
@@ -854,6 +854,10 @@ export const handleActivitiesUpload = (
                     logAction('Imported Activities', `Confirmed ${saved.length} activities from Excel`);
                     alert(`${saved.length} activities confirmed successfully!`);
                 } else {
+                    for (const activity of newActivities) {
+                        const fundingIssue = getNewActivityFundingError(activity);
+                        if (fundingIssue) throw new Error(fundingIssue);
+                    }
                     const localActivities = newActivities.map((act, i) => ({ id: currentId + i + 1, ...act }));
                     setActivities(prev => [...prev, ...localActivities]);
                     alert(`${newActivities.length} activities imported locally!`);

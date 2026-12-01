@@ -1,4 +1,4 @@
-import { getActivityBudgetSummary, getActivityEditableBudgetExpenses, hasWholeActivityFundingOrigin, isOriginalActivityBudgetLocked, isActivityExpenseActualEligible } from '../lib/activitySupplementalBudget';
+import { getActivityBudgetSummary, getActivityEditableBudgetExpenses, getNewActivityFundingError, hasWholeActivityFundingOrigin, isOriginalActivityBudgetLocked, isActivityExpenseActualEligible } from '../lib/activitySupplementalBudget';
 import { ActivityBudgetEditor } from './ui/ActivityBudgetEditor';
 import { FundYearField } from './ui/FundYearField';
 import { ActualDatePicker } from './ui/ActualDatePicker';
@@ -154,6 +154,7 @@ const ActivityEdit: React.FC<ActivityEditProps> = ({
 
     const [missingFields, setMissingFields] = useState<string[]>([]);
     const [budgetDraftPending, setBudgetDraftPending] = useState(false);
+    const [fundingIssue, setFundingIssue] = useState('');
     const [actualsLoading, setActualsLoading] = useState(false);
     const [actualsLoadError, setActualsLoadError] = useState('');
     const budgetBaseline = useRef<Activity>(activity || defaultFormData);
@@ -574,6 +575,11 @@ const ActivityEdit: React.FC<ActivityEditProps> = ({
             if (invalid) { setActiveTab('details'); setRepeatingIssue(invalid); return; }
         }
 
+        if (mode === 'create') {
+            const issue = getNewActivityFundingError(formData);
+            if (issue) { setFundingIssue(issue); setActiveTab('expenses'); return; }
+            setFundingIssue('');
+        }
         if (mode === 'create' || mode === 'expenses') {
             const issue = formData.expenses.map(row => {
                 const original = activity?.expenses?.find(item => item.id === row.id);
@@ -922,6 +928,7 @@ const ActivityEdit: React.FC<ActivityEditProps> = ({
                 )}
 
                 {/* CREATE / DETAILS MODE */}
+                {fundingIssue && getNewActivityFundingError(formData) && <p className="notice notice--warning" role="alert">{fundingIssue}</p>}
                 {((mode === 'create' && activeTab === 'details') || mode === 'details') && (
                     <div className="form-stack form-stack--spacious">
                         <fieldset className="form-fieldset" disabled={isDetailsLocked || uncertainRepeatingKeys.length > 0}>
