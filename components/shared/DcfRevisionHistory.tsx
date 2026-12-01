@@ -3,7 +3,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Eye, History, Refres
 import type { HistoryEntry, User } from '../../constants';
 import {
     canRestoreDcfHistory, createDcfRevisionClient, dcfRevisionAuthorizationKey, formatDcfRevisionTime,
-    legacyDcfHistory,
+    inspectLegacyDcfHistory,
 } from '../../lib/dcfRevisionHistory';
 import { DcfHistoricalDetail } from './DcfHistoricalDetail';
 import { historicalTitle } from '../../lib/dcfHistoricalPresentation';
@@ -18,7 +18,7 @@ export interface DcfRevisionHistoryProps {
     parentId: RevisionId;
     currentUser: User | null;
     currentVersionKey?: string | number | null;
-    legacyHistory?: HistoryEntry[];
+    legacyHistory?: HistoryEntry[] | null;
     permissions?: DcfRevisionPermissions;
     /** The response is already persisted. Reconcile local state only, never call a writing setter. */
     onRestored?: (confirmed: DcfRestoreConfirmation) => void | Promise<void>;
@@ -203,7 +203,8 @@ const HistorySession: React.FC<DcfRevisionHistoryProps> = ({ entityType, parentI
         if (row.legacyKey) importedLegacyKeys.current.add(row.legacyKey);
         for (const key of row.legacyKeys || []) importedLegacyKeys.current.add(key);
     }
-    const legacy = legacyDcfHistory(legacyHistory, importedLegacyKeys.current);
+    const legacyResult = inspectLegacyDcfHistory(legacyHistory, importedLegacyKeys.current);
+    const legacy = legacyResult.rows;
     const legacyOnLastPage = page && !page.hasMore ? Math.max(0, limit - page.revisions.length) : 0;
     const rows = !page ? [] : legacyOffset !== null ? legacy.slice(legacyOffset, legacyOffset + limit)
         : [...page.revisions, ...legacy.slice(0, legacyOnLastPage)];
@@ -222,6 +223,7 @@ const HistorySession: React.FC<DcfRevisionHistoryProps> = ({ entityType, parentI
             {expanded && canView && <IconButton title="Refresh history" disabled={loading || busy} onClick={() => { client?.clear(); setLegacyOffset(null); setCursors([null]); setPageIndex(0); setRefresh(value => value + 1); }}><RefreshCw aria-hidden="true" /></IconButton>}</div>
         {expanded && <div id={sectionId}>
             {!canView && <p role="alert">History is unavailable for the current access scope.</p>}
+            {canView && legacyResult.warning && <p className="form-error" role="alert">{legacyResult.warning}</p>}
             {notice && <p role="status">{notice}</p>}
             {listError && <p className="form-error" role="alert">{listError}</p>}
             {canView && <><div className="data-table-scroll dcf-revision-history__scroll" role="region" aria-label="Revision history" tabIndex={0} aria-busy={loading}>
@@ -243,9 +245,29 @@ const HistorySession: React.FC<DcfRevisionHistoryProps> = ({ entityType, parentI
     </section>;
 }
 
+export class DcfHistoryErrorBoundary extends React.Component<React.PropsWithChildren<{ resetKey: string }>, { failed: boolean }> {
+    declare readonly props: React.PropsWithChildren<{ resetKey: string }>;
+    declare setState: React.Component<React.PropsWithChildren<{ resetKey: string }>, { failed: boolean }>['setState'];
+    state = { failed: false };
+    static getDerivedStateFromError() { return { failed: true }; }
+    componentDidCatch(error: Error) { console.error('DCF History could not be rendered.', error); }
+    componentDidUpdate(previous: Readonly<React.PropsWithChildren<{ resetKey: string }>>) {
+        if (this.state.failed && previous.resetKey !== this.props.resetKey) this.setState({ failed: false });
+    }
+    render() {
+        if (!this.state.failed) return this.props.children;
+        return <section className="dcf-revision-history" aria-label="History">
+            <div className="dcf-revision-history__heading"><span className="dcf-revision-history__toggle"><History aria-hidden="true" />History</span></div>
+            <p className="form-error" role="alert">History could not be displayed. Other record details are still available.</p>
+            <button type="button" className="btn btn-secondary" onClick={() => this.setState({ failed: false })}>Retry History</button>
+        </section>;
+    }
+}
+
 export function DcfRevisionHistory(props: DcfRevisionHistoryProps) {
     const authorization = dcfRevisionAuthorizationKey(props.currentUser, props.permissions);
-    return <HistorySession key={`${props.entityType}:${props.parentId}:${authorization}`} {...props} />;
+    const sessionKey = `${props.entityType}:${props.parentId}:${authorization}`;
+    return <DcfHistoryErrorBoundary key={sessionKey} resetKey={`${sessionKey}:${props.currentVersionKey ?? ''}`}><HistorySession {...props} /></DcfHistoryErrorBoundary>;
 }
 
 export default DcfRevisionHistory;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
     DCF_REVISION_ENTITY_TYPES, canRestoreDcfHistory, createDcfRevisionClient, dcfRevisionAuthorizationKey,
-    formatDcfRevisionTime, legacyDcfHistory, projectDcfRevision, validateDcfRevisionPage, validateDcfSnapshot, validateDcfRestorePreview,
+    formatDcfRevisionTime, inspectLegacyDcfHistory, legacyDcfHistory, projectDcfRevision, validateDcfRevisionPage, validateDcfSnapshot, validateDcfRestorePreview,
 } from '../lib/dcfRevisionHistory.ts';
 
 const actor = { id: 1, role: 'Super Admin', password: 'fixture-only', operatingUnit: 'NPMO' };
@@ -78,6 +78,18 @@ assert.match(formatDcfRevisionTime('2026-11-03T01:00:00Z'), /09:00:00/);
 assert.equal(formatDcfRevisionTime('nonsense'), 'Unknown revision time');
 assert.match(formatDcfRevisionTime('nonsense', false), /legacy date/);
 const legacy = [{ date: 'bad', event: 'Old change', user: '' }];
+assert.deepEqual(legacyDcfHistory(null), []);
+assert.deepEqual(legacyDcfHistory(undefined), []);
+assert.deepEqual(legacyDcfHistory([]), []);
+const malformedLegacy = [null, 3, {}, { event: 42 }, ...legacy, { date: '', event: 'Second valid change', user: 'Recorded actor' }];
+const legacyBefore = JSON.stringify(malformedLegacy);
+const inspected = inspectLegacyDcfHistory(malformedLegacy);
+assert.match(inspected.warning, /Some legacy history entries/);
+assert.deepEqual(inspected.rows.map(row => [row.revisionId, row.summary, row.actorName]), [['legacy-4','Old change','Unknown legacy actor'],['legacy-5','Second valid change','Recorded actor']]);
+assert.equal(JSON.stringify(malformedLegacy), legacyBefore, 'History inspection never rewrites stored evidence');
+assert.equal(inspectLegacyDcfHistory({ event: 'Not an array' }).rows.length, 0);
+assert.match(inspectLegacyDcfHistory('invalid').warning, /Legacy history could not be displayed/);
+assert.throws(() => legacyDcfHistory(malformedLegacy), /Some legacy history entries/, 'Non-UI callers must not silently lose malformed events');
 assert.equal(legacyDcfHistory(legacy)[0].snapshotAvailable, false);
 assert.deepEqual(legacyDcfHistory(legacy, new Set([JSON.stringify(['bad', 'Old change', ''])])), []);
 assert.equal(canRestoreDcfHistory(actor), true);

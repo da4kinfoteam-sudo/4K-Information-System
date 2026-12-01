@@ -251,7 +251,7 @@ export interface Subproject extends BaseEntity {
     tier?: Tier;
     operatingUnit: string;
     encodedBy: string;
-    history?: HistoryEntry[];
+    history?: HistoryEntry[] | null;
     remarks?: string;
     accomplishmentRemarks?: string | null;
     catchUpPlanRemarks?: string;
@@ -373,7 +373,7 @@ export interface Activity extends BaseEntity {
     tier?: Tier;
     operatingUnit: string;
     encodedBy: string;
-    history?: HistoryEntry[];
+    history?: HistoryEntry[] | null;
     // Catch Up Plan
     catchUpPlanRemarks?: string;
     newTargetDate?: string;

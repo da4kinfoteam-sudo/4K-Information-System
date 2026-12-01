@@ -1,8 +1,28 @@
 {
   "schemaVersion": 1,
   "product": "4kis",
-  "currentReleaseId": "program-management-uacs-controls",
+  "currentReleaseId": "dcf-history-null-safety-supplemental-funding",
   "releases": [
+    {
+      "id": "dcf-history-null-safety-supplemental-funding",
+      "version": "1.10.3",
+      "kind": "fix",
+      "title": "Activity details and supplemental funding safeguards",
+      "releaseDate": "2026-12-01",
+      "pr": 112,
+      "sections": {
+        "Fixed": [
+          "Activity and Subproject details remain readable when legacy History is missing or malformed.",
+          "History errors stay within the History section without hiding other details or permitted editing controls.",
+          "New Savings or Realignment Activities and Trainings require an active funded expense, including repeating entries and new imports."
+        ],
+        "Improved": [
+          "Funding validation retains entered details and directs users to Expenses before saving.",
+          "Existing zero-budget records remain editable under current permissions; reported actuals, saved revisions and pending-save recovery are preserved."
+        ],
+        "Affected Pages": ["Activity Details", "Activity Creation", "Activity Imports", "Subproject Details", "DCF History", "System Information"]
+      }
+    },
     {
       "id": "program-management-uacs-controls",
       "version": "1.10.2",

@@ -99,12 +99,28 @@ export function validateDcfRestorePreview(value: unknown, revisionId: RevisionId
     return value as unknown as DcfRestorePreview;
 }
 
-export function legacyDcfHistory(history: HistoryEntry[] = [], importedLegacyKeys: Set<string> = new Set()): DcfRevisionMetadata[] {
-    return history.flatMap((entry, index) => {
-        const key = JSON.stringify([entry.date, entry.event, entry.user]);
-        return importedLegacyKeys.has(key) ? [] : [{ revisionId: `legacy-${index}`, changedAt: entry.date || '', summary: entry.event || 'Legacy change',
-            actorName: entry.user || 'Unknown legacy actor', operation: 'legacy', snapshotAvailable: false, legacyKey: key }];
+export function inspectLegacyDcfHistory(history: unknown, importedLegacyKeys: Set<string> = new Set()): { rows: DcfRevisionMetadata[]; warning: string | null } {
+    if (history == null) return { rows: [], warning: null };
+    if (!Array.isArray(history)) return { rows: [], warning: 'Legacy history could not be displayed. Saved revisions are still available.' };
+    let malformed = false;
+    const rows = history.flatMap((entry, index): DcfRevisionMetadata[] => {
+        if (!object(entry) || !['date', 'event', 'user'].some(field => Object.hasOwn(entry, field))
+            || !['date', 'event', 'user'].every(field => entry[field] == null || typeof entry[field] === 'string')) {
+            malformed = true;
+            return [];
+        }
+        const { date, event, user } = entry as Partial<HistoryEntry>;
+        const key = JSON.stringify([date, event, user]);
+        return importedLegacyKeys.has(key) ? [] : [{ revisionId: `legacy-${index}`, changedAt: date || '', summary: event || 'Legacy change',
+            actorName: user || 'Unknown legacy actor', operation: 'legacy', snapshotAvailable: false, legacyKey: key }];
     });
+    return { rows, warning: malformed ? 'Some legacy history entries could not be displayed. Saved revisions are still available.' : null };
+}
+
+export function legacyDcfHistory(history: HistoryEntry[] | null = [], importedLegacyKeys: Set<string> = new Set()): DcfRevisionMetadata[] {
+    const result = inspectLegacyDcfHistory(history, importedLegacyKeys);
+    if (result.warning) throw new Error(result.warning);
+    return result.rows;
 }
 
 export function createDcfRevisionClient(actor: DcfRevisionActor, entityType: DcfRevisionEntityType, parentId: RevisionId, rpc?: DcfRevisionRpc) {

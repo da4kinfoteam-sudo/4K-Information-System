@@ -3,6 +3,7 @@ import { remapActivityExpenseGroups } from './activityBudgetSchedules';
 import { reconcileActivityIpoLinks } from './activityIpoLinks';
 import { activityTitleForSave } from './activityTitles';
 import { createBudgetScheduleId, isValidTargetMonth } from './subprojectBudgetSchedules';
+import { getNewActivityFundingError } from './activitySupplementalBudget';
 
 export interface RepeatingActivityEntry {
     key: string;
@@ -49,6 +50,8 @@ export function buildRepeatingActivityPayload(shared: Activity, entry: Repeating
     options: { userName: string; requiresApprover: boolean; reservedExpenseIds: Set<string> }): Omit<Activity, 'id'> {
     const issue = validateRepeatingActivityEntry(entry);
     if (issue) throw new Error(issue);
+    const fundingIssue = getNewActivityFundingError(shared);
+    if (fundingIssue) throw new Error(fundingIssue);
     const { id: _id, ...metadata } = structuredClone(shared);
     const normalized = normalizeRepeatingActivityEntry(entry);
     const now = new Date().toISOString();

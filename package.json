@@ -8,6 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "tsc --noEmit",
+    "test:dcf-null-history-ui": "node --experimental-strip-types scripts/run-dcf-null-history-ui-check.mjs",
+    "test:activity-funding-guard": "node scripts/run-activity-funding-guard-check.mjs",
     "test:program-management-uacs-ui": "node --experimental-strip-types scripts/run-program-management-uacs-ui-check.mjs",
     "test:consolidated-report": "node scripts/run-consolidated-report-suite.mjs",
     "test:program-management-delete-ui": "node --experimental-strip-types scripts/run-program-management-delete-ui-check.mjs",

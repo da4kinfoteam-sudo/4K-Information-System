@@ -213,6 +213,35 @@ try {
         await page.screenshot({path:path.join(artifacts,`repeating-actions-${width}.png`),fullPage:true});
         await page.locator('.activity-repeating-table').evaluate(node=>{node.scrollLeft=0;});
     }
+    await page.setViewportSize({width:1440,height:1000});
+    for(const training of [false,true])for(const repeating of [false,true])for(const flag of ['Savings','Realignment']){
+        await reset();await setup({training,repeating});
+        await page.locator('input[name="fundingYear"]').fill('2027');
+        await page.getByRole('checkbox',{name:flag,exact:true}).check();
+        if(repeating){await add();await add('2027-04-03','22');}
+        else await page.locator('input[name="date"]').fill('2027-01-03');
+        await submit();
+        await page.getByRole('alert').filter({hasText:'active expense'}).waitFor();
+        assert.equal(await page.getByRole('button',{name:'Add Expense',exact:true}).isVisible(),true,'Unfunded create must direct users to Expenses');
+        result=await snapshot();assert.equal(result.calls.length,0);assert.equal(result.saved.length,0);assert.equal(result.logs.length,0);assert.equal(result.history.length,0);
+        await page.getByRole('button',{name:'Basic Info',exact:true}).click();
+        assert.equal(await page.getByRole('checkbox',{name:flag,exact:true}).isChecked(),true);
+        assert.equal(await page.locator('input[name="fundingYear"]').inputValue(),'2027');
+        if(training)assert.equal(await page.locator('input[name="name"]').inputValue(),'Specific Training');
+        if(repeating)assert.equal(await queue().count(),2,'Rejected creation must preserve both scheduled entries and IPO links');
+        else assert.equal(await page.locator('input[name="date"]').inputValue(),'2027-01-03');
+        await page.getByRole('button',{name:'Expenses',exact:true}).click();
+        await page.getByRole('button',{name:'Add Expense',exact:true}).click();
+        await page.getByRole('combobox',{name:'Expense Particular',exact:true}).fill('Travel');await page.getByRole('option',{name:'Travel',exact:true}).click();
+        await page.getByRole('combobox',{name:'UACS Code',exact:true}).fill('502');await page.getByRole('option',{name:'502 - Travel',exact:true}).click();
+        await budgetDraft.getByRole('spinbutton').fill('2500');
+        await addTarget('Obligation','Jan 2027',2500);await addTarget('Disbursement','Feb 2027',2500);
+        await page.getByRole('button',{name:'Apply',exact:true}).click();
+        assert.equal(await page.getByRole('alert').filter({hasText:'active expense'}).count(),0,'A corrected draft must clear the funding warning');
+        await submit();await page.waitForFunction(count=>window.fixture.saved.length===count,repeating?2:1);
+        result=await snapshot();assert.equal(result.rows.length,repeating?2:1);
+        for(const row of result.rows){assert.equal(row[flag==='Savings'?'isSavings':'isRealignment'],true);assert.equal(row.expenses[0].amount,2500);assert.equal(row.type,training?'Training':'Activity');}
+    }
     assert.deepEqual(errors,[]);
     console.log('PASS: real Activity/Training repeating funding, editable queue/table/IPO links, draft guards, OU permissions, approval, partial and uncertain saves, history failures, duplicate submission, Single/Multi-Day creation and responsive layouts. Synthetic only. Artifacts: '+artifacts);
 }finally{if(browser)await browser.close();await server.close();}
