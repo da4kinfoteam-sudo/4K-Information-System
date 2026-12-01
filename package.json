@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "tsc --noEmit",
+    "test:program-management-uacs-ui": "node --experimental-strip-types scripts/run-program-management-uacs-ui-check.mjs",
     "test:consolidated-report": "node scripts/run-consolidated-report-suite.mjs",
     "test:program-management-delete-ui": "node --experimental-strip-types scripts/run-program-management-delete-ui-check.mjs",
     "test:dcf-delete-conflict": "node --experimental-strip-types scripts/run-dcf-delete-conflict-check.mjs",

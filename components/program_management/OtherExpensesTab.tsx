@@ -1,3 +1,5 @@
+import { ProgramUacsFields } from './ProgramUacsFields';
+import { validateProgramUacsSelection } from '../../lib/programUacsSelection';
 import { useProgramManagementWriter } from '../../lib/programManagementPersistence';
 import { FundYearField } from '../ui/FundYearField';
 import { validateDcfForm } from '../../lib/dcfFormDrafts';
@@ -145,32 +147,6 @@ export const OtherExpensesTab: React.FC<OtherExpensesTabProps> = ({ items, setIt
         return baseClasses;
     };
 
-    const availableUacsCodes = useMemo(() => {
-        let codes: { code: string, desc: string }[] = [];
-        if (selectedParticular) {
-            const ot = selectedObjectType;
-            const ep = selectedParticular;
-            if (uacsCodes[ot] && uacsCodes[ot][ep]) {
-                Object.entries(uacsCodes[ot][ep]).forEach(([code, desc]) => {
-                    codes.push({ code, desc: desc as string });
-                });
-            }
-        } else {
-             if (uacsCodes[selectedObjectType]) {
-                 Object.entries(uacsCodes[selectedObjectType]).forEach(([ep, codesObj]) => {
-                     Object.entries(codesObj).forEach(([code, desc]) => {
-                         codes.push({ code, desc });
-                     });
-                 });
-             }
-        }
-        return codes;
-    }, [selectedParticular, selectedObjectType, uacsCodes]);
-
-    const selectedUacsDesc = useMemo(() => {
-        return availableUacsCodes.find(c => c.code === formData.uacsCode)?.desc || '';
-    }, [formData.uacsCode, availableUacsCodes]);
-
     useEffect(() => {
         // Removed ouFilter dependency
     }, [currentUser, canViewAll]);
@@ -296,33 +272,7 @@ export const OtherExpensesTab: React.FC<OtherExpensesTabProps> = ({ items, setIt
     const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
         const { name, value } = e.target;
         
-        if (name === 'uacsCode') {
-            setFormData(prev => ({ ...prev, [name]: value }));
-            
-            // Auto-select particular if a valid code is entered
-            if (value && uacsCodes[selectedObjectType]) {
-                const trimmedValue = value.trim();
-                let foundParticular = '';
-                
-                // First check if the code exists in the CURRENT selected particular (optimization)
-                if (selectedParticular && uacsCodes[selectedObjectType][selectedParticular] && uacsCodes[selectedObjectType][selectedParticular][trimmedValue]) {
-                    foundParticular = selectedParticular;
-                } else {
-                    // Search all particulars
-                    for (const [particular, codes] of Object.entries(uacsCodes[selectedObjectType])) {
-                        if (codes[trimmedValue]) {
-                            foundParticular = particular;
-                            break;
-                        }
-                    }
-                }
-
-                if (foundParticular && foundParticular !== selectedParticular) {
-                    setSelectedParticular(foundParticular);
-                }
-            }
-        } else {
-            setFormData(prev => {
+        setFormData(prev => {
                 const newData = { ...prev, [name]: value };
                 // Sync Obligated Amount with Target Allocation (amount)
                 if (name === 'amount') {
@@ -330,7 +280,6 @@ export const OtherExpensesTab: React.FC<OtherExpensesTabProps> = ({ items, setIt
                 }
                 return newData;
             });
-        }
     };
 
     useEffect(() => {
@@ -397,6 +346,9 @@ export const OtherExpensesTab: React.FC<OtherExpensesTabProps> = ({ items, setIt
             alert(`Please fill in the following required fields:\n- ${missingLabels.join('\n- ')}`);
             return;
         }
+
+        const uacsError = validateProgramUacsSelection(uacsCodes, { objectType: selectedObjectType, expenseParticular: selectedParticular, uacsCode: formData.uacsCode });
+        if (uacsError) { alert(uacsError); return; }
 
         const selectedFundSource = getFundSourceByUid(formData.fundSourceUid, fundSources);
         if (!selectedFundSource?.is_active) {
@@ -800,72 +752,13 @@ export const OtherExpensesTab: React.FC<OtherExpensesTabProps> = ({ items, setIt
                             </div>
 
                             {/* UACS Row */}
-                            <div className="program-form-grid program-form-grid--four form-grid--align-end">
-                                <div>
-                                    <label className="form-label">Object Type <span className="form-required">*</span></label>
-                                    <select 
-                                        value={selectedObjectType} 
-                                        onChange={e => { setSelectedObjectType(e.target.value as ObjectType); setSelectedParticular(''); setFormData(prev => ({...prev, uacsCode: ''})); }} 
-                                        className={commonInputClasses}
-                                    >
-                                        {objectTypes.map(t => <option key={t} value={t}>{t}</option>)}
-                                    </select>
-                                </div>
-                                <div>
-                                    <label className="form-label">Particular <span className="form-required">*</span></label>
-                                    <select 
-                                        value={selectedParticular} 
-                                        onChange={e => { 
-                                            setSelectedParticular(e.target.value); 
-                                            // Find first code for this particular
-                                            const ot = selectedObjectType;
-                                            const ep = e.target.value;
-                                            if (uacsCodes[ot] && uacsCodes[ot][ep]) {
-                                                const firstCode = Object.keys(uacsCodes[ot][ep])[0];
-                                                setFormData(prev => ({...prev, uacsCode: firstCode}));
-                                            } else {
-                                                setFormData(prev => ({...prev, uacsCode: ''}));
-                                            }
-                                        }} 
-                                        className={commonInputClasses}
-                                    >
-                                        <option value="">Select Particular</option>
-                                        {uacsCodes[selectedObjectType] && Object.keys(uacsCodes[selectedObjectType]).map(p => <option key={p} value={p}>{p}</option>)}
-                                    </select>
-                                </div>
-                                <div className="form-control-wrap">
-                                    <label className="form-label">UACS Code <span className="form-required">*</span></label>
-                                    <div className="form-control-wrap">
-                                        <input 
-                                            type="text" 
-                                            name="uacsCode" 
-                                            value={formData.uacsCode} 
-                                            onChange={handleInputChange} 
-                                            list="uacs-codes-list"
-                                            className={`${getInputClasses('uacsCode')} pr-10`} 
-                                        />
-                                        <div className="form-control-end-icon">
-                                            <svg className="form-control-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                                            </svg>
-                                        </div>
-                                    </div>
-                                    <datalist id="uacs-codes-list">
-                                        {availableUacsCodes.map((item) => (
-                                            <option key={item.code} value={item.code}>{item.code} - {item.desc}</option>
-                                        ))}
-                                    </datalist>
-                                </div>
-                                <div>
-                                    <label className="form-label">Description</label>
-                                    <input 
-                                        type="text" 
-                                        value={selectedUacsDesc} 
-                                        readOnly 
-                                        className={`${commonInputClasses} form-control--readonly`} 
-                                    />
-                                </div>
-                            </div>
+                            <ProgramUacsFields references={uacsCodes}
+                                    value={{ objectType: selectedObjectType, expenseParticular: selectedParticular, uacsCode: formData.uacsCode }}
+                                    onChange={selection => {
+                                        setSelectedObjectType(selection.objectType); setSelectedParticular(selection.expenseParticular);
+                                        setFormData(previous => ({ ...previous, uacsCode: selection.uacsCode }));
+                                        setValidationErrors(previous => previous.filter(field => !['objectType', 'particular', 'expenseParticular', 'uacsCode'].includes(field)));
+                                    }} />
 
                             <div className="form-grid">
                                 <div>
