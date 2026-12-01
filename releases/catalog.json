@@ -9,7 +9,7 @@
       "kind": "fix",
       "title": "Program Management UACS selection correction",
       "releaseDate": "2026-12-01",
-      "pr": null,
+      "pr": 111,
       "sections": {
         "Fixed": [
           "Selecting a Particular no longer automatically assigns its first UACS code; new selections stay blank until explicitly chosen.",
