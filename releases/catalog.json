@@ -9,7 +9,7 @@
       "kind": "fix",
       "title": "Activity details and supplemental funding safeguards",
       "releaseDate": "2026-12-01",
-      "pr": null,
+      "pr": 112,
       "sections": {
         "Fixed": [
           "Activity and Subproject details remain readable when legacy History is missing or malformed.",
