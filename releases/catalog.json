@@ -9,7 +9,7 @@
       "kind": "fix",
       "title": "Presentation grouping and appropriation correction",
       "releaseDate": "2026-12-03",
-      "pr": null,
+      "pr": 114,
       "sections": {
         "Fixed": [
           "Staffing Requirements and Office Requirements each use one grouped physical indicator instead of separate slides for individual items.",
