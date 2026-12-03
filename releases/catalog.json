@@ -9,7 +9,7 @@
       "kind": "fix",
       "title": "Reviewed presentation template and calculation fixes",
       "releaseDate": "2026-12-03",
-      "pr": null,
+      "pr": 115,
       "sections": {
         "Fixed": [
           "The annual presentation uses the reviewed combined performance summary without a duplicate financial summary slide.",
