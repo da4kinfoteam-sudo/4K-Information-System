@@ -9,7 +9,7 @@
       "kind": "fix",
       "title": "Dashboard presentation and Awards loading fixes",
       "releaseDate": "2026-12-03",
-      "pr": null,
+      "pr": 113,
       "sections": {
         "Fixed": [
           "Awards source loading processes complete national selections more efficiently, with bounded processing time and clearer retry messages.",
