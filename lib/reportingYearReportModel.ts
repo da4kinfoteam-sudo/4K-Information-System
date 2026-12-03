@@ -1,4 +1,4 @@
-import { calculateBAR1ReportData, type BAR1DataGroup } from '../components/reports/BAR1Calculation';
+import { calculateBAR1ReportData } from '../components/reports/BAR1Calculation';
 import { getReportingMonthIndex, isParentRealignmentOrSavings } from '../components/reports/ReportUtils';
 import type { RefFundSource } from '../constants';
 import { reportCohortScope, reportSectionScope } from './dashboardReportContext';
@@ -7,6 +7,7 @@ import { isTransferAccomplishmentActive } from './budgetItemTransferRules';
 import { collectFinancialLineItems, FINANCIAL_COMPONENTS, type FinancialLine, type FinancialLineItem } from './financialAggregation';
 import type { DashboardReportContext } from './consolidatedReportTypes';
 import { getActivityIpoIds, getActivityIpoNames } from './activityIpoLinks';
+import { summarizeBpAppropriation, type BpUacsCodes } from './bpFormsBudget';
 
 export interface ReportMeasure { target: number; actual: number }
 export interface AnnualFinancialSummary {
@@ -38,6 +39,7 @@ export interface ReportingYearCohortModel {
     overview: Array<ReportMeasure & { label: string }>;
     financial: AnnualFinancialSummary;
     financialByComponent: Record<string, AnnualFinancialSummary>;
+    appropriation: ReturnType<typeof summarizeBpAppropriation>;
     indicators: ReportIndicatorGroup[];
 }
 
@@ -185,14 +187,22 @@ function canonicalPhysicalLinks(data: PhysicalData): PhysicalData {
 }
 
 function flattenIndicators(tree: ReturnType<typeof calculateBAR1ReportData>) {
-    const groups: Array<{ key: string; component: string; title: string; leaves: BAR1DataGroup[] }> = [];
+    type Leaf = { indicator: string; target: { total: number }; actual: { total: number } };
+    const groups: Array<{ key: string; component: string; title: string; financialPackage?: string; leaves: Leaf[] }> = [];
     for (const component of FINANCIAL_COMPONENTS) {
         const section = tree[component];
         if (Array.isArray(section)) {
             for (const group of section) groups.push({ key: `${component}/${group.indicator}`, component, title: group.indicator, leaves: group.items ?? [group] });
         } else for (const [name, group] of Object.entries(section?.packages ?? {}) as Array<[string, { items: any[] }]>) {
             if (name === 'Subproject Reach') continue; // Its reach rows are already present in the package outputs.
-            if (component === 'Program Management') {
+            if (component === 'Program Management' && (name === 'Staff Requirements' || name === 'Office Requirements')) {
+                const staffing = name === 'Staff Requirements';
+                groups.push({ key: `${component}/${name}`, component, title: staffing ? 'Staffing Requirements' : name, financialPackage: name,
+                    leaves: [{ indicator: staffing ? 'Number of Staff Supported' : 'Number of Office Requirement Units',
+                        target: { total: group.items.reduce((sum, item) => sum + n(item.target.total), 0) },
+                        actual: { total: group.items.reduce((sum, item) => sum + n(item.actual.total), 0) } }],
+                });
+            } else if (component === 'Program Management') {
                 for (const item of group.items) groups.push({ key: `${component}/${name}/${item.indicator}`, component, title: item.indicator, leaves: item.items ?? [item] });
             } else groups.push({ key: `${component}/${name}`, component, title: name, leaves: group.items });
         }
@@ -218,7 +228,7 @@ function buildOverview(data: PhysicalData, year: number, continuing: boolean) {
     return ['IPOs Assisted', 'Subprojects', 'IPOs With Subprojects', 'Trainings Conducted', 'IPOs With Trainings', 'Ancestral Domains Assisted'].map((label, index) => ({ label, target: targets[index], actual: actuals[index] }));
 }
 
-export function buildReportingYearCohort(context: DashboardReportContext, sources: DashboardReportSources, references: RefFundSource[], fundType: 'Current' | 'Continuing'): ReportingYearCohortModel {
+export function buildReportingYearCohort(context: DashboardReportContext, sources: DashboardReportSources, references: RefFundSource[], fundType: 'Current' | 'Continuing', uacsCodes: BpUacsCodes = {}): ReportingYearCohortModel {
     const scope = reportSectionScope(context, 'program');
     if (!scope) throw new Error('Dashboard report access is unavailable.');
     const data = prepareDashboardReportSources(sources, reportCohortScope(context, fundType, scope), references);
@@ -238,6 +248,7 @@ export function buildReportingYearCohort(context: DashboardReportContext, source
     const indicators: ReportIndicatorGroup[] = actualGroups.map(group => {
         const financialItems = items.filter(item => {
             if (item.component !== group.component) return false;
+            if (group.financialPackage) return item.sourceType === 'programManagement' && item.packageType === group.financialPackage;
             if (group.title === 'Trainings') return item.sourceType === 'training';
             if (group.component === 'Production and Livelihood') return item.sourceType === 'subproject' && item.packageType === group.title;
             return item.activityName === group.title && item.sourceType !== 'training';
@@ -250,12 +261,13 @@ export function buildReportingYearCohort(context: DashboardReportContext, source
     });
     // Other Expenses have no physical BAR1 leaves, but must not disappear with financial activity.
     const otherExpenses = items.filter(item => item.packageType === 'Other Expenses');
-    for (const title of [...new Set(otherExpenses.map(item => item.activityName))].sort()) indicators.push({ key: `Program Management/Other Expenses/${title}`, component: 'Program Management', title, indicators: [], financial: summarizeAnnualFinancials(otherExpenses.filter(item => item.activityName === title), year) });
+    indicators.push({ key: 'Program Management/Other Expenses', component: 'Program Management', title: 'Other Expenses', indicators: [], financial: summarizeAnnualFinancials(otherExpenses, year) });
     return {
         fundType, fundYear: year - (continuing ? 1 : 0), reportingYear: year, data,
         primary: physical.total, primaryByComponent: physical.components, overview: buildOverview(physicalData, year, continuing),
         financial: summarizeAnnualFinancials(items, year),
         financialByComponent: Object.fromEntries(FINANCIAL_COMPONENTS.map(component => [component, summarizeAnnualFinancials(items.filter(item => item.component === component), year)])),
+        appropriation: summarizeBpAppropriation(data.filteredData, uacsCodes),
         indicators: indicators.filter(group => group.financial.hasFinancialActivity || group.indicators.some(leaf => leaf.target !== 0 || leaf.actual !== 0)
             || ['allocation', 'activeBudget', 'obligationTarget', 'disbursementTarget', 'obligation', 'disbursement', 'openingObligation', 'openingDisbursement', 'cancelled'].some(key => group.financial[key] !== 0)),
     };

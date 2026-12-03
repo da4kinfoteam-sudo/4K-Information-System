@@ -36,6 +36,7 @@ try {
             { key: 'repeated-chart', section: 'Continuing', title: 'Independent Chart', charts: [chart('Independent chart values', [91, 92, 93])], template: { sourceSlide: 5, fields: {} } },
             { key: 'table', section: 'Physical', title: 'Native Table', template: { sourceSlide: 4, fields: {}, tables: [{ cells: { '1:1': '112', '1:2': '137', '1:3': '81.8%' } }] } },
             { key: 'absent-chart', section: 'Unavailable', title: 'No Chart', charts: [], template: { sourceSlide: 5, fields: { Title: 'No Available Chart Data' } } },
+            { key: 'financial-only', section: 'Program Management', title: 'Other Expenses', template: { sourceSlide: 10, variant: 'financial-only', fields: { Title: 'Other Expenses', 'FIELD obl_target': '123.45', 'FIELD disb_target': '67.89' } } },
         ].map(slide => ({ ...slide, layout: 'overview' }));
         const report = { context, title: 'Synthetic Template Package', slides, fileName: 'fixture', warnings: [] };
         const before = JSON.stringify(report);
@@ -56,9 +57,9 @@ try {
     const zip = await JSZip.loadAsync(generated);
     const xmlParts = {};
     for (const name of Object.keys(zip.files).filter(name => /\.xml$|\.rels$/.test(name))) xmlParts[name] = await zip.file(name).async('string');
-    await check('native template generation preserves input and creates seven slides', () => {
+    await check('native template generation preserves input and creates eight slides', () => {
         assert(result.immutable); assert.equal(result.type, 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
-        assert.equal(Object.keys(xmlParts).filter(name => /^ppt\/slides\/slide\d+\.xml$/.test(name)).length, 7);
+        assert.equal(Object.keys(xmlParts).filter(name => /^ppt\/slides\/slide\d+\.xml$/.test(name)).length, 8);
     });
     await check('named editable fields and cohort-specific copies remain independent', () => {
         assert(xmlParts['ppt/slides/slide1.xml'].includes('137'));
@@ -68,10 +69,10 @@ try {
         assert(xmlParts['ppt/slides/slide6.xml'].includes('81.8%'));
     });
     await check('page totals and fresh notes replace stale source metadata', () => {
-        for (let i = 1; i <= 7; i++) assert(xmlParts[`ppt/slides/slide${i}.xml`].includes(`${i} / 7`));
+        for (let i = 1; i <= 8; i++) assert(xmlParts[`ppt/slides/slide${i}.xml`].includes(`${i} / 8`));
         const notes = Object.entries(xmlParts).filter(([name]) => /^ppt\/notesSlides\/[^/]+\.xml$/.test(name));
-        assert.equal(notes.length, 7); assert(notes.every(([, text]) => text.includes('synthetic-only') && !text.includes('rfo-02-v1')));
-        assert(xmlParts['docProps/app.xml'].includes('>7</Slides>'));
+        assert.equal(notes.length, 8); assert(notes.every(([, text]) => text.includes('synthetic-only') && !text.includes('rfo-02-v1')));
+        assert(xmlParts['docProps/app.xml'].includes('>8</Slides>'));
     });
     await check('all package relationships point to existing local parts', () => {
         for (const [name, content] of Object.entries(xmlParts).filter(([name]) => name.endsWith('.rels'))) {
@@ -100,9 +101,24 @@ try {
     await check('empty charts and unused template slide data are removed', () => {
         assert(!xmlParts['ppt/slides/slide7.xml'].includes('<c:chart'));
         assert(!xmlParts['ppt/presentation.xml'].includes('id="307"'));
-        assert(!Object.keys(zip.files).some(name => /^ppt\/slides\/slide(?:8|51)\.xml$/.test(name)));
+        assert(!Object.keys(zip.files).some(name => /^ppt\/slides\/slide(?:9|51)\.xml$/.test(name)));
         assert(!Object.keys(zip.files).some(name => /^docMetadata\/|ppt\/webextensions\//.test(name)));
         assert(!Object.values(xmlParts).some(value => value.includes('DO_NOT_EXPORT_SESSION_METADATA')));
+    });
+    await check('financial-only cards match the reviewed slide 15 geometry and omit all physical shapes', async () => {
+        const shapes = await page.evaluate(text => {
+            const doc = new DOMParser().parseFromString(text, 'application/xml');
+            const all = (node, name) => [...node.getElementsByTagNameNS('*', name)];
+            return Object.fromEntries(all(doc, 'sp').map(shape => {
+                const name = all(shape, 'cNvPr')[0].getAttribute('name'), offset = all(shape, 'off')[0], extent = all(shape, 'ext')[0];
+                return [name, { x: Number(offset.getAttribute('x')), y: Number(offset.getAttribute('y')), width: Number(extent.getAttribute('cx')), height: Number(extent.getAttribute('cy')) }];
+            }));
+        }, xmlParts['ppt/slides/slide8.xml']);
+        for (const [name, x] of [['obl', 502920], ['disb', 4292498], ['variance', 8082076]]) assert.deepEqual(shapes[`Card ${name}`], { x, y: 1874519, width: 3606698, height: 2834640 });
+        assert.equal(shapes['FIELD obl_target'].x, 731520); assert.equal(shapes['FIELD obl_target'].width, 3149498);
+        assert.equal(shapes['FIELD var_obligation'].y, 2701960); assert.equal(shapes['FIELD var_disbursement'].y, 3378615);
+        assert(!Object.keys(shapes).some(name => /^FIELD pi|^Card PI|^FIELD var_physical/.test(name)));
+        assert(xmlParts['ppt/slides/slide8.xml'].includes('123.45'));
     });
     console.log(`${passed} native template package checks passed; artifacts=${output}`);
 } finally { await browser.close(); await server.close(); }

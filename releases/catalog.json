@@ -1,8 +1,29 @@
 {
   "schemaVersion": 1,
   "product": "4kis",
-  "currentReleaseId": "dashboard-report-awards-loading-fixes",
+  "currentReleaseId": "ppt-program-management-appropriation-fix",
   "releases": [
+    {
+      "id": "ppt-program-management-appropriation-fix",
+      "version": "1.10.5",
+      "kind": "fix",
+      "title": "Presentation grouping and appropriation correction",
+      "releaseDate": "2026-12-03",
+      "pr": 114,
+      "sections": {
+        "Fixed": [
+          "Staffing Requirements and Office Requirements each use one grouped physical indicator instead of separate slides for individual items.",
+          "Other Expenses uses the reviewed three-card financial layout without an unrelated physical indicator.",
+          "The financial summary uses BP Forms planned budgets for appropriation, with Other Professional Services shown once under Personnel Services instead of MOOE.",
+          "Total Allotment matches Total Appropriation, with corresponding obligation rates calculated from that basis."
+        ],
+        "Improved": [
+          "Current and Continuing groups remain separate, and financial cards, tables and charts remain editable.",
+          "Existing BP Forms classifications, reported actuals and original records remain unchanged."
+        ],
+        "Affected Pages": ["Physical Dashboard", "Financial Dashboard", "IPO Level of Development Dashboard", "GAD Dashboard", "Farm Productivity and Income Dashboard", "BP Forms Report", "System Information"]
+      }
+    },
     {
       "id": "dashboard-report-awards-loading-fixes",
       "version": "1.10.4",

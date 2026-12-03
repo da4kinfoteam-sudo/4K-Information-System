@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const output = await mkdtemp(path.join(tmpdir(), '4kis-reporting-year-native-matrix-'));
-const files = ['lib/reportingYearReportModel.ts', 'lib/reportingYearPresentation.ts', 'lib/reportTemplatePowerPoint.ts', 'lib/dashboardReportContext.ts', 'lib/consolidatedReportLoader.ts', 'lib/scopedDataFetch.ts', 'lib/financialAggregation.ts', 'lib/consolidatedReportTypes.ts', 'components/ui/DashboardReportDialog.tsx', 'public/assets/report-template-4kis-v1.pptx'];
+const files = ['lib/reportingYearReportModel.ts', 'lib/reportingYearPresentation.ts', 'lib/reportTemplatePowerPoint.ts', 'lib/bpFormsBudget.ts', 'components/reports/BPFormsReport.tsx', 'lib/dashboardReportContext.ts', 'lib/consolidatedReportLoader.ts', 'lib/scopedDataFetch.ts', 'lib/financialAggregation.ts', 'lib/consolidatedReportTypes.ts', 'components/ui/DashboardReportDialog.tsx', 'public/assets/report-template-4kis-v1.pptx'];
 const hash = async () => Object.fromEntries(await Promise.all(files.map(async file => [file, createHash('sha256').update(await readFile(file)).digest('hex')])));
 const before = await hash(), results = [];
 const run = (executable, args) => execFileSync(executable, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 180_000, windowsHide: true });

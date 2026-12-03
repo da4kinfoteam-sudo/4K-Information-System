@@ -42,6 +42,26 @@ async function read(zip: JSZip, path: string) {
     return part.async('string');
 }
 
+/** Three-card geometry from the user's reviewed slide 15, retaining native template styles. */
+function financialOnlyLayout(doc: Document) {
+    const lefts = { obl: 502920, disb: 4292498, variance: 8082076 };
+    const varianceY = { var_obligation_label: 2519080, var_obligation: 2701960, var_disbursement_label: 3195736, var_disbursement: 3378615 };
+    for (const shape of children(doc, NS.p, 'sp')) {
+        const name = first(shape, NS.p, 'cNvPr')?.getAttribute('name') ?? '';
+        if (name === 'Card PI 1' || name.startsWith('FIELD pi') || name.startsWith('FIELD var_physical')) { shape.remove(); continue; }
+        const card = /^Card (obl|disb|variance)$/.exec(name);
+        const field = /^FIELD (obl_|disb_|var_)/.exec(name);
+        if (!card && !field) continue;
+        const group = card?.[1] ?? (field![1] === 'var_' ? 'variance' : field![1].slice(0, -1));
+        const transform = first(shape, NS.a, 'xfrm'), offset = transform && first(transform, NS.a, 'off'), extent = transform && first(transform, NS.a, 'ext');
+        if (!offset || !extent) throw new Error('The financial-only report layout is incomplete.');
+        offset.setAttribute('x', String(lefts[group] + (card ? 0 : 228600)));
+        extent.setAttribute('cx', String(card ? 3606698 : 3149498));
+        const y = varianceY[name.replace(/^FIELD /, '')];
+        if (y !== undefined) offset.setAttribute('y', String(y));
+    }
+}
+
 function setText(container: Element, value: string) {
     const body = first(container, NS.p, 'txBody') ?? first(container, NS.a, 'txBody');
     if (!body) return;
@@ -262,6 +282,7 @@ export async function buildTemplateReportPowerPoint(report: ConsolidatedDashboar
         const path = `ppt/slides/slide${index + 1}.xml`;
         await clone(`ppt/slides/slide${specification.sourceSlide}.xml`, path, new Map(), path);
         const doc = parse(await read(output, path));
+        if (specification.variant === 'financial-only') financialOnlyLayout(doc);
         const fields = { ...specification.fields, 'FIELD page_number': `${index + 1} / ${report.slides.length}` };
         const occurrences = new Map<string, number>();
         for (const shape of children(doc, NS.p, 'sp')) {

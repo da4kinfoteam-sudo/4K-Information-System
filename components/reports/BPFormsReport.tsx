@@ -2,8 +2,8 @@
 import React, { useMemo, useState } from 'react';
 import { Download, Printer } from 'lucide-react';
 import { Subproject, Training, OtherActivity, OfficeRequirement, StaffingRequirement, OtherProgramExpense } from '../../constants';
-import { formatCurrency, getObjectTypeByCode, ReportExcelRequest, ReportPrintRequest, withReportYearLabel } from './ReportUtils';
-import { getBudgetLineAmount, isBudgetLineExcludedFromTargets } from '../../lib/budgetLineAdjustments';
+import { formatCurrency, ReportExcelRequest, ReportPrintRequest, withReportYearLabel } from './ReportUtils';
+import { collectBpBudgetLines } from '../../lib/bpFormsBudget';
 
 interface BPFormsReportProps {
     data: {
@@ -204,116 +204,8 @@ const BPFormsReport: React.FC<BPFormsReportProps> = ({ data, uacsCodes, selected
             seenCodes.add(code);
         };
 
-        const lineItems: any[] = [];
-        const addLineItem = (item: any) => {
-            if (item.amount <= 0 || item.isRealignment || item.isSavings || item.isTransferTargetExcluded || item.isCancelled || item.isSuperseded) return;
-            ensureHeader(item.objectType, item.particularName, item.uacsCode, item.amount);
-            lineItems.push(item);
-        };
-        
-        data.subprojects.forEach(sp => {
-            sp.details.forEach(d => {
-                addLineItem({
-                    component: 'Production and Livelihood', packageType: sp.packageType, activityName: sp.name,
-                    objectType: d.objectType, uacsCode: d.uacsCode, amount: getBudgetLineAmount(d),
-                    particularName: d.expenseParticular,
-                    itemParticular: d.particulars,
-                    isRealignment: sp.isRealignment || d.isRealignment,
-                    isSavings: sp.isSavings || d.isSavings,
-                    isTransferTargetExcluded: sp.isTransferTargetExcluded || d.isTransferTargetExcluded,
-                    isCancelled: sp.status === 'Cancelled' || (sp.status === 'Ongoing' && d.isCancelled),
-                    isSuperseded: d.isSuperseded
-                });
-            });
-        });
-        
-        data.trainings.forEach(t => {
-            t.expenses.forEach(e => {
-                if (isBudgetLineExcludedFromTargets(e)) return;
-                addLineItem({
-                    component: t.component, packageType: t.component === 'Program Management' ? 'Activities' : undefined, activityName: t.name,
-                    objectType: e.objectType, uacsCode: e.uacsCode, amount: getBudgetLineAmount(e),
-                    isTraining: true, particularName: e.expenseParticular,
-                    isRealignment: t.isRealignment || e.isRealignment,
-                    isSavings: t.isSavings || e.isSavings,
-                    isTransferTargetExcluded: t.isTransferTargetExcluded || e.isTransferTargetExcluded,
-                    isCancelled: t.status === 'Cancelled' || e.isCancelled
-                });
-            });
-        });
-        
-        data.otherActivities.forEach(oa => {
-            oa.expenses.forEach(e => {
-                if (isBudgetLineExcludedFromTargets(e)) return;
-                const packageType = oa.component === 'Program Management' ? 'Activities' : undefined;
-                addLineItem({
-                    component: oa.component, packageType, activityName: oa.name,
-                    objectType: e.objectType, uacsCode: e.uacsCode, amount: getBudgetLineAmount(e),
-                    particularName: e.expenseParticular,
-                    isRealignment: oa.isRealignment || e.isRealignment,
-                    isSavings: oa.isSavings || e.isSavings,
-                    isTransferTargetExcluded: oa.isTransferTargetExcluded || e.isTransferTargetExcluded,
-                    isCancelled: oa.status === 'Cancelled' || e.isCancelled
-                });
-            });
-        });
-        
-        data.staffingReqs.forEach(sr => {
-            if (sr.expenses && sr.expenses.length > 0) {
-                sr.expenses.forEach(expense => {
-                    const objType = expense.objectType || getObjectTypeByCode(expense.uacsCode, uacsCodes);
-                    addLineItem({
-                        component: 'Program Management',
-                        packageType: 'Staff Requirements',
-                        activityName: sr.personnelPosition,
-                        objectType: objType,
-                        uacsCode: expense.uacsCode,
-                        amount: getBudgetLineAmount(expense),
-                        particularName: expense.expenseParticular || 'Salaries & Wages',
-                        itemParticular: expense.expenseParticular,
-                        isRealignment: sr.isRealignment || expense.isRealignment,
-                        isSavings: sr.isSavings || expense.isSavings,
-                        isCancelled: sr.status === 'Cancelled' || expense.isCancelled
-                    });
-                });
-                return;
-            }
-
-            const objType = getObjectTypeByCode(sr.uacsCode, uacsCodes);
-            addLineItem({
-                component: 'Program Management',
-                packageType: 'Staff Requirements',
-                activityName: sr.personnelPosition,
-                objectType: objType,
-                uacsCode: sr.uacsCode,
-                amount: sr.annualSalary,
-                particularName: 'Salaries & Wages',
-                isRealignment: sr.isRealignment,
-                isSavings: sr.isSavings
-            });
-        });
-        
-        data.officeReqs.forEach(or => {
-            const objType = getObjectTypeByCode(or.uacsCode, uacsCodes);
-            addLineItem({
-                component: 'Program Management', packageType: 'Office Requirements', activityName: or.equipment,
-                objectType: objType, uacsCode: or.uacsCode, amount: or.pricePerUnit * or.numberOfUnits,
-                particularName: 'Office Equipment',
-                isRealignment: or.isRealignment,
-                isSavings: or.isSavings
-            });
-        });
-        
-        data.otherProgramExpenses.forEach(ope => {
-            const objType = getObjectTypeByCode(ope.uacsCode, uacsCodes);
-            addLineItem({
-                component: 'Program Management', packageType: 'Office Requirements', activityName: ope.particulars,
-                objectType: objType, uacsCode: ope.uacsCode, amount: ope.amount,
-                particularName: 'Other Expenses',
-                isRealignment: ope.isRealignment,
-                isSavings: ope.isSavings
-            });
-        });
+        const lineItems = collectBpBudgetLines(data, uacsCodes);
+        lineItems.forEach(item => ensureHeader(item.objectType, item.particularName, item.uacsCode, item.amount));
 
         // Derive flat lists of codes for rendering columns, sorting them in ascending order
         const mooeCodes: string[] = [];

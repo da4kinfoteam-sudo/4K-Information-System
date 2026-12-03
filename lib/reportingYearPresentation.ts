@@ -10,10 +10,11 @@ import { calculateGadAttribution, summarizeGadAttribution } from './gadAttributi
 import { buildLodDashboardModel, buildLodDashboardMetrics, type LodDashboardData } from './lodDashboardModel';
 import { buildFarmProductivityModel } from './farmProductivityModel';
 import type { ConsolidatedDashboardReport, DashboardReportContext, ReportChart, ReportSlide } from './consolidatedReportTypes';
+import type { BpUacsCodes } from './bpFormsBudget';
 
 type Fields = NonNullable<ReportSlide['template']>['fields'];
 type TablePatch = NonNullable<NonNullable<ReportSlide['template']>['tables']>[number];
-export interface ReportingYearPresentationData { sources: DashboardReportSources; references: RefFundSource[]; lod?: LodDashboardData; gadAssessments?: GadAssessmentSummary[] }
+export interface ReportingYearPresentationData { sources: DashboardReportSources; references: RefFundSource[]; uacsCodes?: BpUacsCodes; lod?: LodDashboardData; gadAssessments?: GadAssessmentSummary[] }
 const number = (value: number, digits = 0) => value.toLocaleString('en-PH', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const money = (value: number) => `\u20b1${number(value, 2)}`;
 const rate = (actual: number, target: number) => target === 0 ? 'No Basis' : `${number(actual / target * 100, 1)}%`;
@@ -38,8 +39,8 @@ export function reportIndicatorChunks<T>(indicators: T[]) {
 }
 
 export function buildReportingYearPresentation(context: DashboardReportContext, data: ReportingYearPresentationData): ConsolidatedDashboardReport {
-    const current = buildReportingYearCohort(context, data.sources, data.references, 'Current');
-    const continuing = buildReportingYearCohort(context, data.sources, data.references, 'Continuing');
+    const current = buildReportingYearCohort(context, data.sources, data.references, 'Current', data.uacsCodes);
+    const continuing = buildReportingYearCohort(context, data.sources, data.references, 'Continuing', data.uacsCodes);
     const R = context.reportingYear, f = current.financial, slides: ReportSlide[] = [];
     const scopeTitle = `FY ${R} Current`;
     const add = (sourceSlide: number, key: string, section: string, title: string, fields: Fields = {}, charts: ReportChart[] = [], tables: TablePatch[] = [], notes: string[] = []) => {
@@ -113,6 +114,13 @@ export function buildReportingYearPresentation(context: DashboardReportContext, 
                 'FIELD pi1_pct': rate(primary.actual, primary.target), 'FIELD var_physical': number(primary.actual - primary.target),
             });
             for (const group of cohort.indicators.filter(row => row.component === component)) {
+                if (group.key === 'Program Management/Other Expenses') {
+                    add(10, `${cohort.fundType}/${group.key}/0`, component, group.title, {
+                        ...financialFields(group.financial), 'TextBox 18': metadata,
+                    }, [], [], [metadata, 'Grouped Other Expenses. Financial figures in thousands of PHP; no physical indicator applies.']);
+                    slides[slides.length - 1].template!.variant = 'financial-only';
+                    continue;
+                }
                 reportIndicatorChunks(group.indicators).forEach(({ indicators, sourceSlide }, chunk) => {
                     const fields: Fields = { ...(chunk === 0 ? financialFields(group.financial) : {}), 'TextBox 18': metadata };
                     for (let i = 0; i < 3; i++) {
@@ -136,19 +144,24 @@ export function buildReportingYearPresentation(context: DashboardReportContext, 
     block(current); block(continuing);
 
     const financialSummaryCells: Record<string, string> = {};
-    for (const row of [2, 3, 4, 6, 7]) for (let column = 1; column <= 9; column++) financialSummaryCells[`${row}:${column}`] = '[Manual]';
+    const appropriation = (cohort: ReportingYearCohortModel) => [cohort.appropriation.personnelServices, cohort.appropriation.mooe, cohort.appropriation.capitalOutlay, cohort.appropriation.totalAppropriation, cohort.appropriation.allotment];
+    const combinedAppropriation = appropriation(current).map((amount, index) => amount + appropriation(continuing)[index]);
+    for (const row of [4, 6, 7]) combinedAppropriation.forEach((amount, index) => { financialSummaryCells[`${row}:${index + 1}`] = money(amount / 1000); });
     [current, continuing].forEach((cohort, index) => {
         financialSummaryCells[`${index + 2}:0`] = `${cohort.fundType} FY ${cohort.fundYear}`;
+        appropriation(cohort).forEach((amount, column) => { financialSummaryCells[`${index + 2}:${column + 1}`] = money(amount / 1000); });
         financialSummaryCells[`${index + 2}:6`] = marked(cohort.financial, money(cohort.financial.obligation / 1000), 'Obligation');
+        financialSummaryCells[`${index + 2}:7`] = marked(cohort.financial, rate(cohort.financial.obligation, cohort.appropriation.allotment), 'Obligation');
         financialSummaryCells[`${index + 2}:8`] = marked(cohort.financial, money(cohort.financial.disbursement / 1000), 'Disbursement');
         financialSummaryCells[`${index + 2}:9`] = marked(cohort.financial, rate(cohort.financial.disbursement, cohort.financial.obligation));
     });
     financialSummaryCells['4:6'] = marked(combinedEvidence, money(summed('obligation') / 1000), 'Obligation'); financialSummaryCells['4:8'] = marked(combinedEvidence, money(summed('disbursement') / 1000), 'Disbursement'); financialSummaryCells['4:9'] = marked(combinedEvidence, rate(summed('disbursement'), summed('obligation')));
-    for (const row of [6, 7]) { financialSummaryCells[`${row}:6`] = marked(combinedEvidence, money(summed('closingObligation') / 1000), 'Obligation'); financialSummaryCells[`${row}:8`] = marked(combinedEvidence, money(summed('closingDisbursement') / 1000), 'Disbursement'); financialSummaryCells[`${row}:9`] = marked(combinedEvidence, rate(summed('closingDisbursement'), summed('closingObligation'))); }
+    financialSummaryCells['4:7'] = marked(combinedEvidence, rate(summed('obligation'), combinedAppropriation[4]), 'Obligation');
+    for (const row of [6, 7]) { financialSummaryCells[`${row}:6`] = marked(combinedEvidence, money(summed('closingObligation') / 1000), 'Obligation'); financialSummaryCells[`${row}:7`] = marked(combinedEvidence, rate(summed('closingObligation'), combinedAppropriation[4]), 'Obligation'); financialSummaryCells[`${row}:8`] = marked(combinedEvidence, money(summed('closingDisbursement') / 1000), 'Disbursement'); financialSummaryCells[`${row}:9`] = marked(combinedEvidence, rate(summed('closingDisbursement'), summed('closingObligation'))); }
     financialSummaryCells['5:8'] = '[Manual]';
     add(39, 'financial-fund-summary', 'Financial Performance', 'Financial Summary by Fund Type', {
         'FIELD fund_summary_context': `${context.labels.operatingUnits}, RY ${R}, GAA No. [Manual]. Amounts in thousands of PHP`,
-    }, [], [{ cells: financialSummaryCells }], ['Official appropriation/allotment and prior-year payment classification are manual. Cumulative and overall values are the same closing totals, not added to the annual subtotal.']);
+    }, [], [{ cells: financialSummaryCells }], ['Appropriation uses the same planned budget lines as BP Forms. UACS 50211990-00 (Other Professional Services) is shown under Personnel Services instead of MOOE in this presentation only. Allotment equals total appropriation. GAA number and prior-year payment classification remain manual. Cumulative and overall rows repeat the combined basis and closing actuals; do not add them to the annual subtotal.']);
 
     const lodScope = reportSectionScope(context, 'lod');
     if (lodScope && (lodScope.operatingUnits.mode === 'all' || lodScope.operatingUnits.values.length)) {
@@ -246,5 +259,5 @@ export function buildReportingYearPresentation(context: DashboardReportContext, 
             slide.notes!.push('* Dated-record subtotal only. Undated financial evidence is excluded from annual transactions, opening/closing balances and rates; see Financial Year Allocation. Manually allocate years before final use.');
         }
     }
-    return { context, title: '4KIS Reporting Year Performance Report', fileName: reportFileStem(context), slides, warnings: ['Unsupported official appropriation/allotment, PAP classifications and inclusion details remain editable manual fields.', 'FPI and registry membership retain their stated current-record attribution, not reconstructed historical snapshots.', ...(combinedEvidence.unallocatedActuals.length ? ['* Dated financial subtotals exclude undated amounts. Allocate years manually in Financial Year Allocation before final use.'] : [])] };
+    return { context, title: '4KIS Reporting Year Performance Report', fileName: reportFileStem(context), slides, warnings: ['GAA number, prior-year payment classification, PAP classifications and unsupported inclusion details remain editable manual fields.', 'FPI and registry membership retain their stated current-record attribution, not reconstructed historical snapshots.', ...(combinedEvidence.unallocatedActuals.length ? ['* Dated financial subtotals exclude undated amounts. Allocate years manually in Financial Year Allocation before final use.'] : [])] };
 }
