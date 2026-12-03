@@ -62,6 +62,24 @@ function financialOnlyLayout(doc: Document) {
     }
 }
 
+function fitFinancialAmount(shape: Element, value: string, defaults: { size: number; minorFont: string; majorFont: string }) {
+    // Office extension metadata also uses a:ext; geometry must come from the transform.
+    const transform = first(shape, NS.a, 'xfrm');
+    const properties = first(shape, NS.a, 'rPr'), extent = transform && first(transform, NS.a, 'ext'), body = first(shape, NS.a, 'bodyPr');
+    const context = document.createElement('canvas').getContext('2d');
+    if (!properties || !extent || !context) return;
+    const points = (Number(properties.getAttribute('sz')) || defaults.size) / 100;
+    const width = (Number(extent.getAttribute('cx')) - Number(body?.getAttribute('lIns') ?? 91440) - Number(body?.getAttribute('rIns') ?? 91440)) / 12700;
+    if (!points || width <= 0) return;
+    const typeface = first(properties, NS.a, 'latin')?.getAttribute('typeface');
+    const family = !typeface || typeface === '+mn-lt' ? defaults.minorFont : typeface === '+mj-lt' ? defaults.majorFont : typeface;
+    context.font = `${properties.getAttribute('b') === '1' ? 'bold ' : ''}${points * 96 / 72}px "${family}"`;
+    const measured = context.measureText(value).width * 72 / 96;
+    // Full peso values keep their signs and decimals instead of overflowing or losing digits.
+    const fitted = Math.floor(Math.min(points, points * width * 0.9 / measured) * 2) / 2;
+    if (fitted > 0 && fitted < points) for (const run of children(shape, NS.a, 'rPr')) run.setAttribute('sz', String(fitted * 100));
+}
+
 function setText(container: Element, value: string) {
     const body = first(container, NS.p, 'txBody') ?? first(container, NS.a, 'txBody');
     if (!body) return;
@@ -231,7 +249,7 @@ async function populateChart(zip: JSZip, path: string, chart: ReportChart, sourc
 /** Populate the supplied native OOXML layout rather than recreating its design. */
 export async function buildTemplateReportPowerPoint(report: ConsolidatedDashboardReport, templateBytes?: ArrayBuffer): Promise<Blob> {
     const bytes = templateBytes ?? await (async () => {
-        const response = await fetch(`${import.meta.env?.BASE_URL || '/'}assets/report-template-4kis-v1.pptx`);
+        const response = await fetch(`${import.meta.env?.BASE_URL || '/'}assets/report-template-4kis-v1.pptx`, { cache: 'no-store' });
         if (!response.ok) throw new Error('The presentation template could not be loaded. Retry the download.');
         return response.arrayBuffer();
     })();
@@ -272,6 +290,10 @@ export async function buildTemplateReportPowerPoint(report: ConsolidatedDashboar
         output.file(relPath(to), xml(relationships));
     };
     const presentation = parse(await read(source, 'ppt/presentation.xml'));
+    const defaultText = first(presentation, NS.p, 'defaultTextStyle');
+    const theme = parse(await read(source, 'ppt/theme/theme1.xml'));
+    const fontName = (kind: string) => { const fonts = first(theme, NS.a, kind); return fonts && first(fonts, NS.a, 'latin')?.getAttribute('typeface') || 'Arial'; };
+    const textDefaults = { size: Number(defaultText && first(defaultText, NS.a, 'defRPr')?.getAttribute('sz')) || 1800, minorFont: fontName('minorFont'), majorFont: fontName('majorFont') };
     const list = first(presentation, NS.p, 'sldIdLst'); list.replaceChildren();
     const presentationRels = parse(await read(source, 'ppt/_rels/presentation.xml.rels'));
     for (const relation of children(presentationRels, NS.rel, 'Relationship')) if (relation.getAttribute('Type')?.endsWith('/slide')) relation.remove();
@@ -284,6 +306,7 @@ export async function buildTemplateReportPowerPoint(report: ConsolidatedDashboar
         const doc = parse(await read(output, path));
         if (specification.variant === 'financial-only') financialOnlyLayout(doc);
         const fields = { ...specification.fields, 'FIELD page_number': `${index + 1} / ${report.slides.length}` };
+        const peakValueLength = Math.max(...['TextBox 32', 'TextBox 34'].map(name => String(fields[name] ?? '').length), 9);
         const occurrences = new Map<string, number>();
         for (const shape of children(doc, NS.p, 'sp')) {
             const name = first(shape, NS.p, 'cNvPr')?.getAttribute('name') ?? '';
@@ -298,6 +321,9 @@ export async function buildTemplateReportPowerPoint(report: ConsolidatedDashboar
             }
             if (specification.sourceSlide === 42 && name === 'TextBox 22') for (const properties of children(shape, NS.a, 'rPr')) properties.setAttribute('sz', '900');
             if (specification.sourceSlide === 48 && name === 'Text 14' && value === 'Not Reported') for (const properties of children(shape, NS.a, 'rPr')) properties.setAttribute('sz', '1800');
+            if (specification.sourceSlide === 8 && ['TextBox 32', 'TextBox 34'].includes(name)) for (const properties of children(shape, NS.a, 'rPr')) properties.setAttribute('sz', String(Math.floor(Math.min(2400, 2400 * 9 / peakValueLength) / 50) * 50));
+            if (specification.sourceSlide === 48 && name === 'TextBox 37' && typeof value === 'string' && value.length > 30) for (const properties of children(shape, NS.a, 'rPr')) properties.setAttribute('sz', '900');
+            if (specification.sourceSlide >= 9 && specification.sourceSlide <= 38 && /^FIELD (?:(?:obl|disb)_(?:target|accomplishment)|var_(?:obligation|disbursement))$/.test(name) && typeof value === 'string' && value.startsWith('\u20b1')) fitFinancialAmount(shape, value, textDefaults);
         }
         const tables = children(doc, NS.a, 'tbl');
         specification.tables?.forEach((patch, tableIndex) => {

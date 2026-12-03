@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const output = await mkdtemp(path.join(tmpdir(), '4kis-reporting-year-native-matrix-'));
-const files = ['lib/reportingYearReportModel.ts', 'lib/reportingYearPresentation.ts', 'lib/reportTemplatePowerPoint.ts', 'lib/bpFormsBudget.ts', 'components/reports/BPFormsReport.tsx', 'lib/dashboardReportContext.ts', 'lib/consolidatedReportLoader.ts', 'lib/scopedDataFetch.ts', 'lib/financialAggregation.ts', 'lib/consolidatedReportTypes.ts', 'components/ui/DashboardReportDialog.tsx', 'public/assets/report-template-4kis-v1.pptx'];
+const files = ['lib/reportingYearReportModel.ts', 'lib/reportingYearPresentation.ts', 'lib/reportTemplatePowerPoint.ts', 'lib/bpFormsBudget.ts', 'components/reports/BPFormsReport.tsx', 'lib/dashboardReportContext.ts', 'lib/consolidatedReportLoader.ts', 'lib/scopedDataFetch.ts', 'lib/financialAggregation.ts', 'lib/consolidatedReportTypes.ts', 'components/ui/DashboardReportDialog.tsx', 'scripts/render-consolidated-report-powerpoint-check.ps1', 'scripts/prepare-reporting-year-template.ps1', 'public/assets/report-template-4kis-v1.pptx'];
 const hash = async () => Object.fromEntries(await Promise.all(files.map(async file => [file, createHash('sha256').update(await readFile(file)).digest('hex')])));
 const before = await hash(), results = [];
 const run = (executable, args) => execFileSync(executable, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 180_000, windowsHide: true });
@@ -14,7 +14,7 @@ const modelLog = run(process.execPath, ['scripts/run-reporting-year-presentation
 await writeFile(path.join(output, 'models.log'), modelLog);
 const modelDirectory = modelLog.match(/artifacts=(.+)/)?.[1]?.trim(); assert(modelDirectory);
 try {
-    for (const name of ['national', 'singleOu', 'sparse', 'actualOnly', 'configured', 'undated']) {
+    for (const name of ['national', 'singleOu', 'sparse', 'actualOnly', 'configured', 'undated', 'fullPeso']) {
         console.log(`RUN native ${name}`);
         const model = path.join(modelDirectory, `${name}.json`);
         const generateLog = run(process.execPath, ['scripts/render-reporting-year-presentation.mjs', model]);
@@ -36,4 +36,4 @@ try {
     assert(stable, 'Sources changed during native verification');
     console.log(`Native matrix receipt: ${path.join(output, 'receipt.json')}`);
 }
-assert.equal(results.length, 6);
+assert.equal(results.length, 7);

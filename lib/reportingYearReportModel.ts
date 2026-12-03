@@ -7,7 +7,6 @@ import { isTransferAccomplishmentActive } from './budgetItemTransferRules';
 import { collectFinancialLineItems, FINANCIAL_COMPONENTS, type FinancialLine, type FinancialLineItem } from './financialAggregation';
 import type { DashboardReportContext } from './consolidatedReportTypes';
 import { getActivityIpoIds, getActivityIpoNames } from './activityIpoLinks';
-import { summarizeBpAppropriation, type BpUacsCodes } from './bpFormsBudget';
 
 export interface ReportMeasure { target: number; actual: number }
 export interface AnnualFinancialSummary {
@@ -39,7 +38,6 @@ export interface ReportingYearCohortModel {
     overview: Array<ReportMeasure & { label: string }>;
     financial: AnnualFinancialSummary;
     financialByComponent: Record<string, AnnualFinancialSummary>;
-    appropriation: ReturnType<typeof summarizeBpAppropriation>;
     indicators: ReportIndicatorGroup[];
 }
 
@@ -220,15 +218,18 @@ function buildOverview(data: PhysicalData, year: number, continuing: boolean) {
         const trainings = tr.filter(row => actual ? eligibleActual(row, row.actualDate, year, true) : targetIncluded(row, row.endDate || row.date, year, continuing));
         const spNames = subprojects.map(row => row.indigenousPeopleOrganization).filter(Boolean);
         const trNames = trainings.flatMap(row => row.participatingIpos ?? []).filter(Boolean);
-        const allNames = [...spNames, ...trNames];
-        return [new Set(allNames.map(ipoKey)).size, subprojects.length, new Set(spNames.map(ipoKey)).size, trainings.length,
-            new Set(trNames.map(ipoKey)).size, new Set(allNames.map(name => iposByName.get(name)?.ancestralDomainNo).filter(Boolean)).size];
+        const adNumbers = spNames.map(name => iposByName.get(name)?.ancestralDomainNo?.trim()).filter(Boolean);
+        const participants = trainings.reduce((sum, row) => sum + (actual
+            ? n(row.actualParticipantsMale) + n(row.actualParticipantsFemale)
+            : n(row.participantsMale) + n(row.participantsFemale)), 0);
+        return [new Set(adNumbers).size, new Set(spNames.map(ipoKey)).size, subprojects.length, trainings.length,
+            new Set(trNames.map(ipoKey)).size, participants];
     };
     const targets = reach(false), actuals = reach(true);
-    return ['IPOs Assisted', 'Subprojects', 'IPOs With Subprojects', 'Trainings Conducted', 'IPOs With Trainings', 'Ancestral Domains Assisted'].map((label, index) => ({ label, target: targets[index], actual: actuals[index] }));
+    return ['AD With Subprojects', 'IPOs With Subprojects', 'Subprojects', 'Trainings', 'IPOs Trained', 'IP Participants Trained'].map((label, index) => ({ label, target: targets[index], actual: actuals[index] }));
 }
 
-export function buildReportingYearCohort(context: DashboardReportContext, sources: DashboardReportSources, references: RefFundSource[], fundType: 'Current' | 'Continuing', uacsCodes: BpUacsCodes = {}): ReportingYearCohortModel {
+export function buildReportingYearCohort(context: DashboardReportContext, sources: DashboardReportSources, references: RefFundSource[], fundType: 'Current' | 'Continuing'): ReportingYearCohortModel {
     const scope = reportSectionScope(context, 'program');
     if (!scope) throw new Error('Dashboard report access is unavailable.');
     const data = prepareDashboardReportSources(sources, reportCohortScope(context, fundType, scope), references);
@@ -267,7 +268,6 @@ export function buildReportingYearCohort(context: DashboardReportContext, source
         primary: physical.total, primaryByComponent: physical.components, overview: buildOverview(physicalData, year, continuing),
         financial: summarizeAnnualFinancials(items, year),
         financialByComponent: Object.fromEntries(FINANCIAL_COMPONENTS.map(component => [component, summarizeAnnualFinancials(items.filter(item => item.component === component), year)])),
-        appropriation: summarizeBpAppropriation(data.filteredData, uacsCodes),
         indicators: indicators.filter(group => group.financial.hasFinancialActivity || group.indicators.some(leaf => leaf.target !== 0 || leaf.actual !== 0)
             || ['allocation', 'activeBudget', 'obligationTarget', 'disbursementTarget', 'obligation', 'disbursement', 'openingObligation', 'openingDisbursement', 'cancelled'].some(key => group.financial[key] !== 0)),
     };

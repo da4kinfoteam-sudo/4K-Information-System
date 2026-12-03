@@ -705,19 +705,6 @@ export async function loadScopedAppData(scope: DataScope): Promise<ScopedAppData
 }
 
 /** Read-only report fetch: no sample fallback or unrelated reference/media queries. */
-export async function loadDashboardReportUacsCodes(signal?: AbortSignal) {
-  signal?.throwIfAborted();
-  if (!supabase) throw new Error('UACS references are unavailable because the database connection is not ready.');
-  const rows = await fetchQuery(supabase.from('reference_uacs').select('id,objectType,particular,uacsCode,description').order('id'), signal);
-  const codes: Record<string, Record<string, Record<string, string>>> = {};
-  for (const row of rows) {
-    codes[row.objectType] ??= {};
-    codes[row.objectType][row.particular] ??= {};
-    codes[row.objectType][row.particular][row.uacsCode] = row.description;
-  }
-  return codes;
-}
-
 export async function loadDashboardReportSources(scope: DataScope, references: RefFundSource[], signal?: AbortSignal, common?: Pick<DashboardReportSources, 'ipos' | 'marketingPartners'>): Promise<DashboardReportSources> {
   signal?.throwIfAborted();
   if (!supabase) throw new Error('Report data is unavailable because the database connection is not ready.');

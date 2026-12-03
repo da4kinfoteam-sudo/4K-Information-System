@@ -67,10 +67,9 @@ try {
         assert.equal(other.template.variant, 'financial-only');
         assert(!Object.keys(other.template.fields).some(key => key.startsWith('FIELD pi') || key === 'FIELD var_physical'));
         for (const source of [2, 49, 50, 51]) assert(slide(source));
-        const financial = slide(39).template.tables[0].cells;
-        assert.equal(financial['2:1'], '\u20b10.00');
-        assert.equal(financial['2:4'], financial['2:5']);
-        assert.equal(financial['3:4'], financial['3:5']);
+        assert(!slide(39));
+        assert.equal(slide(3).template.tables[0].cells['2:0'], 'Current FY 2026');
+        assert.equal(slide(3).template.tables[0].cells['3:0'], 'Continuing FY 2025');
     });
     check('PIMME uses RY assessments without previous-year fallback or funding coupling', () => {
         assert.equal(slide(45).template.fields['Text 8'], '1');
@@ -133,6 +132,15 @@ try {
         actualOnly: build(context, { ...data, sources: { ...emptySources, ipos, subprojects: [{ ...subproject, isSavings: true }], activities: [{ ...training, isRealignment: true }] } }),
         singleOu: build(capture({ ...args, scope: { ...args.scope, operatingUnits: values('RPMO 1') } }), data),
     };
+    const fullPesoLine = { ...line, amount: 300000000, pricePerUnit: 300000000, obligations: [{ date: '2026-02-01', amount: 200000000 }], disbursements: [{ date: '2026-03-01', amount: 150000000 }] };
+    variants.fullPeso = build(context, { ...data, sources: { ...emptySources, ipos, subprojects: [{ ...subproject, details: [fullPesoLine] }], otherProgramExpenses: [{ ...base, fundingYear: undefined, fundYear: 2026, id: 20, particulars: 'Large Financial-only Expense', ...fullPesoLine }] } });
+    check('large full-peso amounts preserve signs and are not divided by one thousand', () => {
+        const packageSlide = variants.fullPeso.slides.find(row => row.key === 'Current/Production and Livelihood/Package 1/0');
+        assert.equal(packageSlide.template.fields['FIELD obl_target'], '\u20b1300,000,000.00');
+        assert.equal(packageSlide.template.fields['FIELD obl_accomplishment'], '\u20b1200,000,000.00');
+        assert.equal(packageSlide.template.fields['FIELD var_obligation'], '\u20b1-100,000,000.00');
+        assert.equal(packageSlide.template.fields['FIELD var_header'], 'CATCH UP');
+    });
     const undatedSources = { ...sources, subprojects: [{ ...subproject, details: [{ ...line, obligations: [{ date: '2026-02-01', amount: 100 }, { amount: 60 }], disbursements: [{ date: '2026-03-01', amount: 50 }, ...Array.from({ length: 6 }, (_, index) => ({ amount: index % 2 ? -10 : 20, date: index % 2 ? 'March' : undefined }))] }] }], activities: [], otherProgramExpenses: [] };
     const undated = build(context, { ...data, sources: undatedSources });
     check('undated evidence is visible, paginated, editable and excluded from GAD and annual subtotals', () => {
@@ -168,14 +176,12 @@ try {
         assert.equal(slide(45, national).charts[0].categories.length, 4);
         assert.equal(slide(40, national).template.fields['Text 8'], String(ous.length));
     });
-    check('national PM slides stay grouped while BP summary fills PS, CO and matching allotment', () => {
+    check('national PM slides stay grouped and the retired appropriation slide is omitted', () => {
         assert.equal(national.slides.filter(row => row.title === 'Staffing Requirements').length, 1);
         assert.equal(national.slides.find(row => row.title === 'Staffing Requirements').template.fields['FIELD pi1_target'], '3');
         assert.equal(national.slides.find(row => row.title === 'Office Requirements').template.fields['FIELD pi1_target'], '6');
         assert.equal(national.slides.filter(row => row.title === 'Other Expenses').length, 1);
-        const summary = national.slides.find(row => row.key === 'financial-fund-summary').template.tables[0].cells;
-        assert.equal(summary['2:1'], '\u20b13.00'); assert.equal(summary['2:3'], '\u20b16.00');
-        assert.equal(summary['2:4'], summary['2:5']);
+        assert(!national.slides.some(row => row.template.sourceSlide === 39));
     });
     for (const [name, variant] of Object.entries({ ...variants, national, configured, undated })) await writeFile(path.join(output, `${name}.json`), JSON.stringify(variant, null, 2));
     console.log(`${passed} Reporting Year presentation checks passed; slides=${report.slides.length}; artifacts=${output}`);

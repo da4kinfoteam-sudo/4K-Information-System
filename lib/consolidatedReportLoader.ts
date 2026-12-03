@@ -2,7 +2,7 @@ import { operatingUnits, ouToRegionMap, type RefFundSource } from '../constants'
 import { dashboardDataScope, selectionValues } from './dashboardScope';
 import { reportCohortScope, reportSectionScope } from './dashboardReportContext';
 import type { DashboardReportSources } from './dashboardReportSources';
-import { loadDashboardReportSources, loadDashboardReportUacsCodes } from './scopedDataFetch';
+import { loadDashboardReportSources } from './scopedDataFetch';
 import { loadGadDashboardAssessments } from './gadDashboardLoader';
 import { loadLodDashboardData } from './lodDashboardLoader';
 import { buildConsolidatedDashboardReport } from './consolidatedDashboardReport';
@@ -24,8 +24,6 @@ export async function loadConsolidatedDashboardReport(context: DashboardReportCo
     }
     const sources = mergeReportCohortSources(cohorts);
     signal?.throwIfAborted();
-    const uacsCodes = await loadDashboardReportUacsCodes(signal);
-    signal?.throwIfAborted();
     const gadScope = reportSectionScope(context, 'gad');
     const gadAssessments = hasOus(gadScope) ? await loadGadDashboardAssessments({
         year: context.gad.year, assessmentYear: context.gad.year,
@@ -41,7 +39,7 @@ export async function loadConsolidatedDashboardReport(context: DashboardReportCo
         regions: context.lod.region === 'All' ? undefined : [context.lod.region], signal,
     }) : undefined;
     signal?.throwIfAborted();
-    return buildConsolidatedDashboardReport(context, { sources, references, uacsCodes, gadAssessments, lod });
+    return buildConsolidatedDashboardReport(context, { sources, references, gadAssessments, lod });
 }
 
 export function mergeReportCohortSources(cohorts: DashboardReportSources[]): DashboardReportSources {
