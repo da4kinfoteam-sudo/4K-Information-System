@@ -63,9 +63,14 @@ try {
         }
     });
     check('financial-only items and manual template sections are retained', () => {
-        assert(report.slides.some(row => row.title === 'Synthetic Utilities' && row.template.fields['FIELD pi1_target'] === 'Not Available'));
+        const other = report.slides.find(row => row.title === 'Other Expenses');
+        assert.equal(other.template.variant, 'financial-only');
+        assert(!Object.keys(other.template.fields).some(key => key.startsWith('FIELD pi') || key === 'FIELD var_physical'));
         for (const source of [2, 49, 50, 51]) assert(slide(source));
-        assert(slide(39).template.tables[0].cells['2:1'].includes('Manual'));
+        const financial = slide(39).template.tables[0].cells;
+        assert.equal(financial['2:1'], '\u20b10.00');
+        assert.equal(financial['2:4'], financial['2:5']);
+        assert.equal(financial['3:4'], financial['3:5']);
     });
     check('PIMME uses RY assessments without previous-year fallback or funding coupling', () => {
         assert.equal(slide(45).template.fields['Text 8'], '1');
@@ -150,17 +155,27 @@ try {
             { ...subproject, id: index + 200, operatingUnit: ous[index], fundingYear: 2025, fundType: 'Continuing', estimatedCompletionDate: '2025-01-01', ipo_id: ipo.id, indigenousPeopleOrganization: ipo.name, details: [{ ...line, id: index + 200 }] },
         ]),
         activities: [...nationalIpos.map((ipo, index) => ({ ...training, id: index + 100, operatingUnit: ous[index], participating_ipo_ids: [ipo.id], participatingIpos: [ipo.name], expenses: [{ ...line, id: index + 100 }] })), { ...training, id: 900, type: 'Activity', name: 'Consultation', component: 'Marketing and Enterprise' }],
-        officeReqs: [{ ...base, fundingYear: undefined, fundYear: 2026, id: 500, equipment: 'Synthetic Computers', numberOfUnits: 3, pricePerUnit: 1000, physicalDeliveryDate: '2026-01-01', obligationDate: '2026-01-01', actualDate: '2026-08-01' }],
-        staffingReqs: [{ ...base, fundingYear: undefined, fundYear: 2026, id: 600, personnelPosition: 'Synthetic Staff Position', component: 'Program Management', annualSalary: 12000, obligationDate: '2026-01-01', actualDate: '2026-08-01', expenses: [{ ...line, id: 'staff-600' }] }],
+        officeReqs: [500, 501].map(id => ({ ...base, fundingYear: undefined, fundYear: 2026, id, equipment: `Synthetic Equipment ${id}`, uacsCode: '50604050-00', numberOfUnits: 3, pricePerUnit: 1000, physicalDeliveryDate: '2026-01-01', obligationDate: '2026-01-01', actualDate: '2026-08-01' })),
+        staffingReqs: [600, 601, 602].map(id => ({ ...base, fundingYear: undefined, fundYear: 2026, id, personnelPosition: `Synthetic Staff Position ${id}`, component: 'Program Management', annualSalary: 12000, obligationDate: '2026-01-01', actualDate: '2026-08-01', expenses: [{ ...line, id: `staff-${id}`, objectType: 'MOOE', uacsCode: '50211990-00' }] })),
+        otherProgramExpenses: [700, 701].map(id => ({ ...base, fundingYear: undefined, fundYear: 2026, id, particulars: `Synthetic Other Expense ${id}`, ...line, uacsCode: '50299050-00' })),
     };
     const national = build(context, {
-        sources: nationalSources, references,
+        sources: nationalSources, references, uacsCodes: { MOOE: { Services: { '50211990-00': 'Other Professional Services', '50299050-00': 'Other Expenses' } }, CO: { Equipment: { '50604050-00': 'Office Equipment' } } },
         lod: { ...emptyLod, ipos: nationalIpos, assessments: nationalIpos.map((ipo, index) => ({ id: index + 100, ipo_id: ipo.id, year: 2026, computed_level: index % 5 + 1, total_score: 100, is_complete: true })) },
         gadAssessments: ous.map((ou, index) => ({ operating_unit: ou, year: 2026, total_score: [0, 6, 12, 20][index % 4], answered_count: 22, status: 'Completed' })),
     });
     check('national variant preserves all four PIMME classifications in native chart data', () => {
         assert.equal(slide(45, national).charts[0].categories.length, 4);
         assert.equal(slide(40, national).template.fields['Text 8'], String(ous.length));
+    });
+    check('national PM slides stay grouped while BP summary fills PS, CO and matching allotment', () => {
+        assert.equal(national.slides.filter(row => row.title === 'Staffing Requirements').length, 1);
+        assert.equal(national.slides.find(row => row.title === 'Staffing Requirements').template.fields['FIELD pi1_target'], '3');
+        assert.equal(national.slides.find(row => row.title === 'Office Requirements').template.fields['FIELD pi1_target'], '6');
+        assert.equal(national.slides.filter(row => row.title === 'Other Expenses').length, 1);
+        const summary = national.slides.find(row => row.key === 'financial-fund-summary').template.tables[0].cells;
+        assert.equal(summary['2:1'], '\u20b13.00'); assert.equal(summary['2:3'], '\u20b16.00');
+        assert.equal(summary['2:4'], summary['2:5']);
     });
     for (const [name, variant] of Object.entries({ ...variants, national, configured, undated })) await writeFile(path.join(output, `${name}.json`), JSON.stringify(variant, null, 2));
     console.log(`${passed} Reporting Year presentation checks passed; slides=${report.slides.length}; artifacts=${output}`);

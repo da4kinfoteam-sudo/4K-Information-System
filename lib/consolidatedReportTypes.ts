@@ -70,6 +70,7 @@ export interface ReportSlide {
     notes?: string[];
     template?: {
         sourceSlide: number;
+        variant?: 'financial-only';
         fields: Record<string, string | string[]>;
         hideShapes?: string[];
         tables?: Array<{

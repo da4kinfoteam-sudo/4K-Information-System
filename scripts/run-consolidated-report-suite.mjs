@@ -8,6 +8,7 @@ const output = await mkdtemp(path.join(tmpdir(), '4kis-consolidated-final-'));
 const npm = process.env.npm_execpath || path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
 const commands = [
     ['model', ['scripts/run-reporting-year-model-check.mjs']],
+    ['program-management-bp', ['scripts/run-report-program-management-check.mjs']],
     ['presentation', ['scripts/run-reporting-year-presentation-check.mjs']],
     ['loader', ['scripts/run-consolidated-report-loader-check.mjs']],
     ['physical-parity', ['scripts/run-physical-dashboard-model-check.mjs']],
