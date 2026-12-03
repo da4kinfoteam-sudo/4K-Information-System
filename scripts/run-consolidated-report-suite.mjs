@@ -9,6 +9,7 @@ const npm = process.env.npm_execpath || path.join(path.dirname(process.execPath)
 const commands = [
     ['model', ['scripts/run-reporting-year-model-check.mjs']],
     ['program-management-bp', ['scripts/run-report-program-management-check.mjs']],
+    ['slide-refinements', ['scripts/run-report-slide-refinement-check.mjs']],
     ['presentation', ['scripts/run-reporting-year-presentation-check.mjs']],
     ['loader', ['scripts/run-consolidated-report-loader-check.mjs']],
     ['physical-parity', ['scripts/run-physical-dashboard-model-check.mjs']],

@@ -1,8 +1,30 @@
 {
   "schemaVersion": 1,
   "product": "4kis",
-  "currentReleaseId": "ppt-program-management-appropriation-fix",
+  "currentReleaseId": "ppt-reviewed-slides-calculation-fix",
   "releases": [
+    {
+      "id": "ppt-reviewed-slides-calculation-fix",
+      "version": "1.10.6",
+      "kind": "fix",
+      "title": "Reviewed presentation template and calculation fixes",
+      "releaseDate": "2026-12-03",
+      "pr": 115,
+      "sections": {
+        "Fixed": [
+          "The annual presentation uses the reviewed combined performance summary without a duplicate financial summary slide.",
+          "The Current-year physical scorecard counts unique Ancestral Domains linked to Subprojects and recorded Training participants across all components.",
+          "Financial snapshot balances use the displayed top-card differences without independently adding supplemental budgets or opening balances.",
+          "Component and indicator cards show full peso amounts with signed Catch Up values, and unavailable percentages display a dash."
+        ],
+        "Improved": [
+          "Large financial values fit within the supplied layouts while preserving editable text, native charts, tables and official branding.",
+          "Report downloads retrieve the current template instead of reusing an older browser-cached copy.",
+          "Existing target records, reported actuals, ordinary reports and dashboard calculations remain unchanged."
+        ],
+        "Affected Pages": ["Physical Dashboard", "Financial Dashboard", "IPO Level of Development Dashboard", "GAD Dashboard", "Farm Productivity and Income Dashboard", "System Information"]
+      }
+    },
     {
       "id": "ppt-program-management-appropriation-fix",
       "version": "1.10.5",

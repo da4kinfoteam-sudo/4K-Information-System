@@ -63,9 +63,8 @@ try {
     const { loadConsolidatedDashboardReport } = await server.ssrLoadModule('/lib/consolidatedReportLoader.ts');
     const context = captureDashboardReportContext({ source: 'Financial', reportingYear: 2026, scope, references, buildVersion: 'synthetic-only', access: { actorId: '1', operatingUnit: 'RPMO 1', dashboard: { view: true, allOus: true }, gad: { view: false, allOus: false }, lod: { view: false, allOus: false } } });
     tables.subprojects.push({ ...base, id: 30, fundingYear: 2025, fundType: 'Continuing' }, { ...base, id: 31, fundingYear: 2026, fundType: 'Continuing' });
-    tables.reference_uacs = [{ id: 'u1', objectType: 'CO', particular: 'Equipment', uacsCode: '50604050-00', description: 'Office Equipment' }];
     await loadConsolidatedDashboardReport(context, references);
-    assert.equal(requests.filter(row => row.table === 'reference_uacs').length, 1, 'the shared BP classification reference is read once per export, not once per funding cohort');
+    assert(!requests.some(row => row.table === 'reference_uacs'), 'omitted appropriation breakdown needs no unrelated UACS fetch');
     for (const table of business) {
         const reads = requests.filter(row => row.table === table);
         const pairs = new Set();
@@ -84,9 +83,6 @@ try {
     failTable = 'activities'; failCohort = 'Continuing';
     await assert.rejects(() => loadConsolidatedDashboardReport(context, references), /Synthetic read failure/, 'second-cohort failure must not yield a partial report');
     failTable = ''; failCohort = '';
-    failTable = 'reference_uacs';
-    await assert.rejects(() => loadConsolidatedDashboardReport(context, references), /Synthetic read failure/, 'missing UACS reference must not silently misclassify BP appropriation');
-    failTable = '';
     const controller = new AbortController(); controller.abort(); requests.length = 0;
     await assert.rejects(() => loadConsolidatedDashboardReport(context, references, controller.signal));
     assert.equal(requests.length, 0, 'cancelled export does not start another source fetch');

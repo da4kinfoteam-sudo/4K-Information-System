@@ -111,12 +111,13 @@ try {
     check('stable IPO IDs prevent renamed or absent labels from splitting reach', () => {
         const training = { ...base, id: 20, type: 'Training', name: 'Training', component: 'Social Preparation', date: '2026-01-01', actualDate: '2026-03-01', participating_ipo_ids: [1], participatingIpos: ['Old IPO Label'], expenses: [] };
         const result = build(context, { ...sources, subprojects: [{ ...project, indigenousPeopleOrganization: 'Another Old Label' }], activities: [training, { ...training, id: 21, participatingIpos: [] }] }, references, 'Current');
-        assert.equal(result.overview[0].target, 1); assert.equal(result.overview[0].actual, 1);
+        assert.equal(result.overview[1].target, 1); assert.equal(result.overview[1].actual, 1);
+        assert.equal(result.overview[4].actual, 1);
         assert.equal(result.indicators.find(row => row.title === 'Trainings').indicators[1].actual, 1);
     });
     check('different IPO IDs with the same display name remain separate in national reach', () => {
         const result = build(context, { ...sources, subprojects: [project, { ...project, id: 99, ipo_id: 2 }], ipos: [ipo, { ...ipo, id: 2, ancestralDomainNo: 'AD-2' }] }, references, 'Current');
-        assert.equal(result.overview[0].actual, 2); assert.equal(result.overview[5].actual, 2);
+        assert.equal(result.overview[0].actual, 2); assert.equal(result.overview[1].actual, 2);
         assert.equal(result.indicators.find(row => row.title === 'Package 1').indicators[1].actual, 2);
         assert.equal(result.data.filteredData.ipos[0].name, ipo.name, 'private identity keys must not escape into FPI or display data');
     });

@@ -10,24 +10,24 @@ import { calculateGadAttribution, summarizeGadAttribution } from './gadAttributi
 import { buildLodDashboardModel, buildLodDashboardMetrics, type LodDashboardData } from './lodDashboardModel';
 import { buildFarmProductivityModel } from './farmProductivityModel';
 import type { ConsolidatedDashboardReport, DashboardReportContext, ReportChart, ReportSlide } from './consolidatedReportTypes';
-import type { BpUacsCodes } from './bpFormsBudget';
 
 type Fields = NonNullable<ReportSlide['template']>['fields'];
 type TablePatch = NonNullable<NonNullable<ReportSlide['template']>['tables']>[number];
-export interface ReportingYearPresentationData { sources: DashboardReportSources; references: RefFundSource[]; uacsCodes?: BpUacsCodes; lod?: LodDashboardData; gadAssessments?: GadAssessmentSummary[] }
+export interface ReportingYearPresentationData { sources: DashboardReportSources; references: RefFundSource[]; lod?: LodDashboardData; gadAssessments?: GadAssessmentSummary[] }
 const number = (value: number, digits = 0) => value.toLocaleString('en-PH', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const money = (value: number) => `\u20b1${number(value, 2)}`;
-const rate = (actual: number, target: number) => target === 0 ? 'No Basis' : `${number(actual / target * 100, 1)}%`;
+const rate = (actual: number, target: number) => target === 0 ? '-' : `${number(actual / target * 100, 1)}%`;
 const chart = (title: string, type: ReportChart['type'], categories: string[], series: ReportChart['series'], unit?: string): ReportChart => ({ title, type, categories, series, unit });
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const cumulative = (values: number[]) => { let total = 0; return values.map(value => total += value); };
 const marked = (f: Pick<AnnualFinancialSummary, 'unallocatedActuals'>, value: string, stage?: 'Obligation' | 'Disbursement') =>
-    f.unallocatedActuals.some(entry => !stage || entry.stage === stage) ? `${value}*` : value;
+    value !== '-' && f.unallocatedActuals.some(entry => !stage || entry.stage === stage) ? `${value}*` : value;
 const financialFields = (f: AnnualFinancialSummary): Fields => ({
-    'FIELD obl_target': money(f.obligationTarget / 1000), 'FIELD obl_accomplishment': marked(f, money(f.obligation / 1000), 'Obligation'), 'FIELD obl_pct': marked(f, rate(f.obligation, f.obligationTarget), 'Obligation'),
-    'FIELD disb_target': money(f.disbursementTarget / 1000), 'FIELD disb_accomplishment': marked(f, money(f.disbursement / 1000), 'Disbursement'), 'FIELD disb_pct': marked(f, rate(f.disbursement, f.disbursementTarget), 'Disbursement'),
-    'FIELD var_obligation': marked(f, money((f.obligation - f.obligationTarget) / 1000), 'Obligation'), 'FIELD var_disbursement': marked(f, money((f.disbursement - f.disbursementTarget) / 1000), 'Disbursement'),
+    'FIELD obl_target': money(f.obligationTarget), 'FIELD obl_accomplishment': marked(f, money(f.obligation), 'Obligation'), 'FIELD obl_pct': marked(f, rate(f.obligation, f.obligationTarget), 'Obligation'),
+    'FIELD disb_target': money(f.disbursementTarget), 'FIELD disb_accomplishment': marked(f, money(f.disbursement), 'Disbursement'), 'FIELD disb_pct': marked(f, rate(f.disbursement, f.disbursementTarget), 'Disbursement'),
+    'FIELD var_obligation': marked(f, money(f.obligation - f.obligationTarget), 'Obligation'), 'FIELD var_disbursement': marked(f, money(f.disbursement - f.disbursementTarget), 'Disbursement'),
     'FIELD obl_header': 'OBLIGATION\n(BEDS 1)', 'FIELD disb_header': 'DISBURSEMENT\n(BEDS 3)',
+    'FIELD var_header': 'CATCH UP',
 });
 const cells = (rows: Array<Array<string | number>>, start = 0): Record<string, string> => Object.fromEntries(rows.flatMap((row, r) => row.map((value, c) => [`${r + start}:${c}`, String(value)])));
 const relevant = (primary: ReportMeasure, f: AnnualFinancialSummary) => f.hasFinancialActivity || primary.target !== 0 || primary.actual !== 0
@@ -39,13 +39,15 @@ export function reportIndicatorChunks<T>(indicators: T[]) {
 }
 
 export function buildReportingYearPresentation(context: DashboardReportContext, data: ReportingYearPresentationData): ConsolidatedDashboardReport {
-    const current = buildReportingYearCohort(context, data.sources, data.references, 'Current', data.uacsCodes);
-    const continuing = buildReportingYearCohort(context, data.sources, data.references, 'Continuing', data.uacsCodes);
+    const current = buildReportingYearCohort(context, data.sources, data.references, 'Current');
+    const continuing = buildReportingYearCohort(context, data.sources, data.references, 'Continuing');
     const R = context.reportingYear, f = current.financial, slides: ReportSlide[] = [];
     const scopeTitle = `FY ${R} Current`;
     const add = (sourceSlide: number, key: string, section: string, title: string, fields: Fields = {}, charts: ReportChart[] = [], tables: TablePatch[] = [], notes: string[] = []) => {
         slides.push({ key, section, title, layout: 'overview', charts, notes,
-            template: { sourceSlide, fields: { ...(sourceSlide === 49 || sourceSlide === 50 ? {} : { Title: title }), ...fields }, tables } });
+            template: { sourceSlide, fields: { ...(sourceSlide === 49 || sourceSlide === 50 ? {} : { Title: title }),
+                ...(sourceSlide >= 9 && sourceSlide <= 38 ? { 'FIELD var_header': 'CATCH UP', 'TextBox 53': 'Note: Amounts are in Philippine pesos. Catch Up = actual minus target.', 'TextBox 74': 'Note: Amounts are in Philippine pesos. Catch Up = actual minus target.' } : {}),
+                ...fields }, tables } });
     };
     const extraction = reportExtractionLabel(context.extractedAt);
     add(1, 'cover', '4K Information System', 'Performance Report', {
@@ -54,25 +56,25 @@ export function buildReportingYearPresentation(context: DashboardReportContext, 
     });
     add(2, 'where-we-are', 'Operating Unit Overview', 'WHERE WE ARE', { 'FIELD operating_unit_period': `${context.labels.operatingUnits}, Reporting Year ${R}` });
     const annualRows = [current, continuing].map(cohort => [
-        `${cohort.fundType} FY ${cohort.fundYear}`, cohort.primary.target ? '100%' : 'No Basis', rate(cohort.primary.actual, cohort.primary.target),
+        `${cohort.fundType} FY ${cohort.fundYear}`, cohort.primary.target ? '100%' : '-', rate(cohort.primary.actual, cohort.primary.target),
         money(cohort.financial.obligationTarget), marked(cohort.financial, money(cohort.financial.obligation), 'Obligation'), marked(cohort.financial, rate(cohort.financial.obligation, cohort.financial.obligationTarget), 'Obligation'),
         money(cohort.financial.disbursementTarget), marked(cohort.financial, money(cohort.financial.disbursement), 'Disbursement'), marked(cohort.financial, rate(cohort.financial.disbursement, cohort.financial.disbursementTarget), 'Disbursement'),
     ]);
     const summed = (key: keyof AnnualFinancialSummary) => Number(current.financial[key]) + Number(continuing.financial[key]);
     const combinedEvidence = { unallocatedActuals: [...f.unallocatedActuals, ...continuing.financial.unallocatedActuals] };
     const primaryTarget = current.primary.target + continuing.primary.target, primaryActual = current.primary.actual + continuing.primary.actual;
-    annualRows.push(['Both Fund Types', primaryTarget ? '100%' : 'No Basis', rate(primaryActual, primaryTarget), money(summed('obligationTarget')), marked(combinedEvidence, money(summed('obligation')), 'Obligation'), marked(combinedEvidence, rate(summed('obligation'), summed('obligationTarget')), 'Obligation'), money(summed('disbursementTarget')), marked(combinedEvidence, money(summed('disbursement')), 'Disbursement'), marked(combinedEvidence, rate(summed('disbursement'), summed('disbursementTarget')), 'Disbursement')]);
+    annualRows.push(['Both Fund Types', primaryTarget ? '100%' : '-', rate(primaryActual, primaryTarget), money(summed('obligationTarget')), marked(combinedEvidence, money(summed('obligation')), 'Obligation'), marked(combinedEvidence, rate(summed('obligation'), summed('obligationTarget')), 'Obligation'), money(summed('disbursementTarget')), marked(combinedEvidence, money(summed('disbursement')), 'Disbursement'), marked(combinedEvidence, rate(summed('disbursement'), summed('disbursementTarget')), 'Disbursement')]);
     add(3, 'annual-fund-types', 'Performance Summary', 'Annual Performance Summary by Fund Type', {
         'FIELD operating_unit_period': `${context.labels.operatingUnits}, Reporting Year ${R}`,
-        'FIELD annual_reporting_basis': `Actuals and financial target schedules: January-December ${R}. Continuing physical targets retain their original basis. Amounts in Philippine pesos.`,
-    }, [], [{ cells: cells(annualRows, 2) }]);
+        'Rate calculation note': 'Obligation rate = actual obligations / obligation target. Disbursement rate = actual disbursements / disbursement target.',
+    }, [], [{ cells: cells(annualRows, 2) }], [`Actuals and financial target schedules: January-December ${R}. Continuing physical targets retain their original basis. Amounts in Philippine pesos. Balance-reason fields remain editable manual text. The separate appropriation breakdown is omitted as requested.`]);
     add(4, 'physical-scorecard', 'Physical Performance', `Physical Performance, ${scopeTitle}`, Object.fromEntries(current.overview.map((row, index) => [`TextBox ${[45, 48, 51, 54, 57, 60][index]}`, number(row.actual)])), [], [{ cells: cells(current.overview.map(row => [row.label, number(row.actual), number(row.target), rate(row.actual, row.target)]), 1) }]);
     add(5, 'financial-snapshot', 'Financial Performance', `Financial Performance, ${scopeTitle}`, {
-        'TextBox 33': money(f.allocation), 'TextBox 34': 'Original target allocation', 'TextBox 37': marked(f, money(f.obligation), 'Obligation'), 'TextBox 38': `${marked(f, rate(f.obligation, f.allocation), 'Obligation')} of target allocation`,
+        'TextBox 32': 'Alloted', 'TextBox 33': money(f.allocation), 'TextBox 34': 'Original target budget', 'TextBox 37': marked(f, money(f.obligation), 'Obligation'), 'TextBox 38': `${marked(f, rate(f.obligation, f.allocation), 'Obligation')} of alloted budget`,
         'TextBox 41': marked(f, money(f.disbursement), 'Disbursement'), 'TextBox 42': `${marked(f, rate(f.disbursement, f.obligation))} of annual obligations`,
-        'TextBox 43': 'Funding Pathway (PHP million)', 'TextBox 49': marked(f, money(f.unobligated), 'Obligation'), 'TextBox 50': `Opening Obligations: ${marked(f, money(f.openingObligation), 'Obligation')}`,
-        'TextBox 55': marked(f, money(f.undisbursed)), 'TextBox 56': `Opening Disbursements: ${marked(f, money(f.openingDisbursement), 'Disbursement')}`,
-    }, [chart('Funding Pathway', 'bar', ['Allocation', 'Obligations', 'Disbursements'], [{ name: 'PHP million', values: [f.allocation, f.obligation, f.disbursement].map(value => value / 1_000_000) }], 'PHP million')]);
+        'TextBox 43': 'Funding Pathway (PHP million)', 'TextBox 49': marked(f, money(f.obligation - f.allocation), 'Obligation'), 'TextBox 50': 'Obligated minus alloted',
+        'TextBox 55': marked(f, money(f.disbursement - f.obligation)), 'TextBox 56': 'Disbursed minus obligated',
+    }, [chart('Funding Pathway', 'bar', ['Alloted', 'Obligations', 'Disbursements'], [{ name: 'PHP million', values: [f.allocation, f.obligation, f.disbursement].map(value => value / 1_000_000) }], 'PHP million')], [], ['Balance cards use signed differences of the displayed top cards only: annual obligations minus original allocation, and annual disbursements minus annual obligations. Supplemental budgets and opening balances do not independently enter these differences.']);
     const componentFinancials = FINANCIAL_COMPONENTS.map(component => current.financialByComponent[component]);
     add(6, 'financial-components', 'Financial Performance', `Financial Performance by Component, ${scopeTitle}`, {
         'TextBox 17': `Annual transactions: January-December ${R}. Amounts in PHP; chart axis in millions.`,
@@ -117,7 +119,7 @@ export function buildReportingYearPresentation(context: DashboardReportContext, 
                 if (group.key === 'Program Management/Other Expenses') {
                     add(10, `${cohort.fundType}/${group.key}/0`, component, group.title, {
                         ...financialFields(group.financial), 'TextBox 18': metadata,
-                    }, [], [], [metadata, 'Grouped Other Expenses. Financial figures in thousands of PHP; no physical indicator applies.']);
+                    }, [], [], [metadata, 'Grouped Other Expenses. Financial figures in Philippine pesos; no physical indicator applies.']);
                     slides[slides.length - 1].template!.variant = 'financial-only';
                     continue;
                 }
@@ -128,40 +130,21 @@ export function buildReportingYearPresentation(context: DashboardReportContext, 
                         fields[`FIELD pi${i + 1}_name`] = row?.label ?? 'Physical Output Not Recorded';
                         fields[`FIELD pi${i + 1}_target`] = row ? number(row.target) : 'Not Available';
                         fields[`FIELD pi${i + 1}_accomplishment`] = row ? number(row.actual) : 'Not Available';
-                        fields[`FIELD pi${i + 1}_pct`] = row ? rate(row.actual, row.target) : 'No Basis';
+                        fields[`FIELD pi${i + 1}_pct`] = row ? rate(row.actual, row.target) : '-';
                         fields[`FIELD var_pi${i + 1}`] = row ? number(row.actual - row.target) : 'Not Available';
                     }
                     fields['FIELD var_physical'] = indicators[0] ? number(indicators[0].actual - indicators[0].target) : 'Not Available';
                     // Template variance captions refer to sample indicators; replace them with the actual labels.
                     const caption = (label?: string) => !label ? '' : /Ancestral Domains/i.test(label) ? 'ADs' : /IPOs/i.test(label) ? 'IPOs' : /Participants/i.test(label) ? 'Participants' : /Subprojects/i.test(label) ? 'Subprojects' : /Trainings/i.test(label) ? 'Trainings' : /Activities/i.test(label) ? 'Activities' : 'Output';
                     fields['TextBox 62'] = caption(indicators[0]?.label); fields['TextBox 64'] = caption(indicators[1]?.label); fields['TextBox 66'] = caption(indicators[2]?.label);
-                    if (chunk > 0) for (const key of Object.keys(financialFields(group.financial))) fields[key] = key.endsWith('header') ? (key.includes('obl') ? 'OBLIGATION\n(BEDS 1)' : 'DISBURSEMENT\n(BEDS 3)') : 'See First Slide';
-                    add(sourceSlide, `${cohort.fundType}/${group.key}/${chunk}`, component, `${group.title}${chunk ? ' (Continued)' : ''}`, fields, [], [], [metadata, 'Financial figures in thousands of PHP. Shared group financials occur only on the first continuation.']);
+                    if (chunk > 0) for (const key of Object.keys(financialFields(group.financial))) fields[key] = key.endsWith('header') ? (key === 'FIELD var_header' ? 'CATCH UP' : key.includes('obl') ? 'OBLIGATION\n(BEDS 1)' : 'DISBURSEMENT\n(BEDS 3)') : 'See First Slide';
+                    add(sourceSlide, `${cohort.fundType}/${group.key}/${chunk}`, component, `${group.title}${chunk ? ' (Continued)' : ''}`, fields, [], [], [metadata, 'Financial figures in Philippine pesos. Catch Up = actual minus target. Shared group financials occur only on the first continuation.']);
                 });
             }
         }
     };
     block(current); block(continuing);
 
-    const financialSummaryCells: Record<string, string> = {};
-    const appropriation = (cohort: ReportingYearCohortModel) => [cohort.appropriation.personnelServices, cohort.appropriation.mooe, cohort.appropriation.capitalOutlay, cohort.appropriation.totalAppropriation, cohort.appropriation.allotment];
-    const combinedAppropriation = appropriation(current).map((amount, index) => amount + appropriation(continuing)[index]);
-    for (const row of [4, 6, 7]) combinedAppropriation.forEach((amount, index) => { financialSummaryCells[`${row}:${index + 1}`] = money(amount / 1000); });
-    [current, continuing].forEach((cohort, index) => {
-        financialSummaryCells[`${index + 2}:0`] = `${cohort.fundType} FY ${cohort.fundYear}`;
-        appropriation(cohort).forEach((amount, column) => { financialSummaryCells[`${index + 2}:${column + 1}`] = money(amount / 1000); });
-        financialSummaryCells[`${index + 2}:6`] = marked(cohort.financial, money(cohort.financial.obligation / 1000), 'Obligation');
-        financialSummaryCells[`${index + 2}:7`] = marked(cohort.financial, rate(cohort.financial.obligation, cohort.appropriation.allotment), 'Obligation');
-        financialSummaryCells[`${index + 2}:8`] = marked(cohort.financial, money(cohort.financial.disbursement / 1000), 'Disbursement');
-        financialSummaryCells[`${index + 2}:9`] = marked(cohort.financial, rate(cohort.financial.disbursement, cohort.financial.obligation));
-    });
-    financialSummaryCells['4:6'] = marked(combinedEvidence, money(summed('obligation') / 1000), 'Obligation'); financialSummaryCells['4:8'] = marked(combinedEvidence, money(summed('disbursement') / 1000), 'Disbursement'); financialSummaryCells['4:9'] = marked(combinedEvidence, rate(summed('disbursement'), summed('obligation')));
-    financialSummaryCells['4:7'] = marked(combinedEvidence, rate(summed('obligation'), combinedAppropriation[4]), 'Obligation');
-    for (const row of [6, 7]) { financialSummaryCells[`${row}:6`] = marked(combinedEvidence, money(summed('closingObligation') / 1000), 'Obligation'); financialSummaryCells[`${row}:7`] = marked(combinedEvidence, rate(summed('closingObligation'), combinedAppropriation[4]), 'Obligation'); financialSummaryCells[`${row}:8`] = marked(combinedEvidence, money(summed('closingDisbursement') / 1000), 'Disbursement'); financialSummaryCells[`${row}:9`] = marked(combinedEvidence, rate(summed('closingDisbursement'), summed('closingObligation'))); }
-    financialSummaryCells['5:8'] = '[Manual]';
-    add(39, 'financial-fund-summary', 'Financial Performance', 'Financial Summary by Fund Type', {
-        'FIELD fund_summary_context': `${context.labels.operatingUnits}, RY ${R}, GAA No. [Manual]. Amounts in thousands of PHP`,
-    }, [], [{ cells: financialSummaryCells }], ['Appropriation uses the same planned budget lines as BP Forms. UACS 50211990-00 (Other Professional Services) is shown under Personnel Services instead of MOOE in this presentation only. Allotment equals total appropriation. GAA number and prior-year payment classification remain manual. Cumulative and overall rows repeat the combined basis and closing actuals; do not add them to the annual subtotal.']);
 
     const lodScope = reportSectionScope(context, 'lod');
     if (lodScope && (lodScope.operatingUnits.mode === 'all' || lodScope.operatingUnits.values.length)) {
@@ -259,5 +242,5 @@ export function buildReportingYearPresentation(context: DashboardReportContext, 
             slide.notes!.push('* Dated-record subtotal only. Undated financial evidence is excluded from annual transactions, opening/closing balances and rates; see Financial Year Allocation. Manually allocate years before final use.');
         }
     }
-    return { context, title: '4KIS Reporting Year Performance Report', fileName: reportFileStem(context), slides, warnings: ['GAA number, prior-year payment classification, PAP classifications and unsupported inclusion details remain editable manual fields.', 'FPI and registry membership retain their stated current-record attribution, not reconstructed historical snapshots.', ...(combinedEvidence.unallocatedActuals.length ? ['* Dated financial subtotals exclude undated amounts. Allocate years manually in Financial Year Allocation before final use.'] : [])] };
+    return { context, title: '4KIS Reporting Year Performance Report', fileName: reportFileStem(context), slides, warnings: ['PAP classifications and unsupported inclusion details remain editable manual fields.', 'FPI and registry membership retain their stated current-record attribution, not reconstructed historical snapshots.', ...(combinedEvidence.unallocatedActuals.length ? ['* Dated financial subtotals exclude undated amounts. Allocate years manually in Financial Year Allocation before final use.'] : [])] };
 }

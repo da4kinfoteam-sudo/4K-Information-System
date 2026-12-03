@@ -1,5 +1,5 @@
 param(
-    [string]$SourcePath = (Join-Path $PSScriptRoot '../../../Testing/Reference/4KIS PPT.pptx'),
+    [string]$SourcePath = (Join-Path $PSScriptRoot '../../../Testing/Reference/4KIS PPT - Reviewed 2026-12-03.pptx'),
     [string]$DestinationPath = (Join-Path $PSScriptRoot '../public/assets/report-template-4kis-v1.pptx')
 )
 $ErrorActionPreference = 'Stop'

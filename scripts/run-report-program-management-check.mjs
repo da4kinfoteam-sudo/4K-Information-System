@@ -47,8 +47,9 @@ try {
         assert.equal(result.indicators.reduce((sum, row) => sum + row.financial.allocation, 0), result.financial.allocation);
     });
     check('BP appropriation reclassifies Other Professional Services exactly once and balances', () => {
-        assert.deepEqual(result.appropriation, { personnelServices: 800, mooe: 100, capitalOutlay: 400, totalAppropriation: 1300, allotment: 1300 });
-        assert.equal(result.appropriation.totalAppropriation, collectBpBudgetLines(data, uacsCodes).reduce((sum, row) => sum + row.amount, 0));
+        const appropriation = summarizeBpAppropriation(result.data.filteredData, uacsCodes);
+        assert.deepEqual(appropriation, { personnelServices: 800, mooe: 100, capitalOutlay: 400, totalAppropriation: 1300, allotment: 1300 });
+        assert.equal(appropriation.totalAppropriation, collectBpBudgetLines(data, uacsCodes).reduce((sum, row) => sum + row.amount, 0));
         assert.equal(uacsCodes.MOOE.Services['50211990-00'], 'Other Professional Services');
     });
     check('extracted BP line collection matches the deployed component across legacy and adjusted records', () => {
@@ -72,18 +73,18 @@ try {
         const combined = { ...sources, staffingReqs: [...sources.staffingReqs, { ...sources.staffingReqs[0], id: 3, fundYear: 2025, fundType: 'Continuing', obligationDate: '2025-01-01' }] };
         const continuing = build(context, combined, references, 'Continuing', uacsCodes);
         assert.equal(continuing.indicators.length, 1); assert.equal(continuing.indicators[0].indicators[0].target, 1);
-        assert.equal(continuing.indicators[0].indicators[0].actual, 1); assert.equal(continuing.appropriation.totalAppropriation, 300);
+        assert.equal(continuing.indicators[0].indicators[0].actual, 1); assert.equal(summarizeBpAppropriation(continuing.data.filteredData, uacsCodes).totalAppropriation, 300);
         assert.deepEqual(build(context, combined, references, 'Current', uacsCodes), result);
     });
     check('pending, savings and transfer parents retain physical/actual rules and BP exclusions', () => {
         for (const patch of [{ isSavings: true }, { isRealignment: true }, { workflow_status: 'PENDING' }]) {
             const sample = { ...sources, officeReqs: [], otherProgramExpenses: [], staffingReqs: [{ ...sources.staffingReqs[0], ...patch }] };
             const cohort = build(context, sample, references, 'Current', uacsCodes);
-            assert.equal(cohort.appropriation.totalAppropriation, 0);
+            assert.equal(summarizeBpAppropriation(cohort.data.filteredData, uacsCodes).totalAppropriation, 0);
             if (patch.workflow_status === 'PENDING') assert.equal(cohort.primary.actual, 0);
         }
         const transfer = { ...sources, staffingReqs: [], officeReqs: [], otherProgramExpenses: [], subprojects: [{ ...base, fundingYear: 2026, name: 'Transfer', packageType: 'Package 1', isTransferTargetExcluded: true, details: [line] }] };
-        assert.equal(build(context, transfer, references, 'Current', uacsCodes).appropriation.totalAppropriation, 0);
+        assert.equal(summarizeBpAppropriation(build(context, transfer, references, 'Current').data.filteredData, uacsCodes).totalAppropriation, 0);
     });
     check('funding scopes and identical display names cannot duplicate the grouped PM financials', () => {
         const narrowed = structuredClone(context); narrowed.scope.operatingUnits = selected('RPMO 1');
@@ -98,10 +99,8 @@ try {
         assert.equal(grouped.length, 3);
         assert(grouped.every(row => row.template.sourceSlide === 10));
         assert.equal(grouped.find(row => row.title === 'Other Expenses').template.variant, 'financial-only');
-        const summary = report.slides.find(row => row.key === 'financial-fund-summary').template.tables[0].cells;
-        assert.deepEqual([1, 2, 3, 4, 5].map(column => summary[`2:${column}`]), ['\u20b10.80', '\u20b10.10', '\u20b10.40', '\u20b11.30', '\u20b11.30']);
-        for (const row of [4, 6, 7]) assert.equal(summary[`${row}:4`], summary[`${row}:5`]);
-        assert(!summary['2:7'].includes('Manual')); assert.equal(summary['5:8'], '[Manual]');
+        assert(!report.slides.some(row => row.template.sourceSlide === 39));
+        assert.equal(grouped.find(row => row.title === 'Staffing Requirements').template.fields['FIELD obl_target'], '\u20b1800.00');
     });
     check('empty PM datasets add no phantom indicator slide and all sources remain unchanged', () => {
         assert.equal(build(context, { ...sources, staffingReqs: [], officeReqs: [], otherProgramExpenses: [] }, references, 'Current', uacsCodes).indicators.length, 0);

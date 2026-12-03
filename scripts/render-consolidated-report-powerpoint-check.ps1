@@ -68,6 +68,9 @@ try {
                 if ($frame.TextRange.BoundHeight -gt ($shape.Height - $frame.MarginTop - $frame.MarginBottom + 1.5)) {
                     $overflow += @{ Slide = $slide.SlideIndex; Shape = $shape.Name; Text = $frame.TextRange.Text; BoundHeight = $frame.TextRange.BoundHeight; AvailableHeight = $shape.Height - $frame.MarginTop - $frame.MarginBottom }
                 }
+                if ($shape.Name -match '^FIELD (?:(?:obl|disb)_(?:target|accomplishment)|var_(?:obligation|disbursement))$' -and $frame.TextRange.BoundWidth -gt ($shape.Width - $frame.MarginLeft - $frame.MarginRight + 1.5)) {
+                    $overflow += @{ Slide = $slide.SlideIndex; Shape = $shape.Name; Text = $frame.TextRange.Text; BoundWidth = $frame.TextRange.BoundWidth; AvailableWidth = $shape.Width - $frame.MarginLeft - $frame.MarginRight }
+                }
             }
         }
         $slide.Export((Join-Path $destination ('slide-{0:D3}.png' -f $slide.SlideIndex)), 'PNG', 1600, 900)
