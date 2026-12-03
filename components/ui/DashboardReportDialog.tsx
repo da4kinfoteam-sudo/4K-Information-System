@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Download, FileText, Presentation, X } from 'lucide-react';
-import { filterYears, fundTypes, operatingUnits, tiers, type RefFundSource } from '../../constants';
+import { operatingUnits, tiers, type RefFundSource } from '../../constants';
 import { isValidDashboardScope, type DashboardScope, type DashboardScopeField } from '../../lib/dashboardScope';
 import { captureDashboardReportContext, reportDefaultFundingScope } from '../../lib/dashboardReportContext';
 import { ScopeMultiSelect } from './DashboardScopeFilters';
@@ -21,21 +21,22 @@ interface Props {
     onClose: () => void;
 }
 
-const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-
-export default function DashboardReportDialog({ source, scope, settings = {}, references, access, actor, liveKey, onClose }: Props) {
+export default function DashboardReportDialog({ source, scope, references, access, actor, liveKey, onClose }: Props) {
     const titleId = useId(), dialog = useRef<HTMLElement>(null), closeButton = useRef<HTMLButtonElement>(null);
     const initialKey = useRef(liveKey), latestKey = useRef(liveKey), request = useRef<AbortController | null>(null), pending = useRef(false);
     latestKey.current = liveKey;
     const [format, setFormat] = useState<DashboardReportFormat>('pptx');
-    const [fundingScope, setFundingScope] = useState<DashboardScope>(() => structuredClone(source === 'IPO Level of Development' ? reportDefaultFundingScope(access, new Date().getFullYear()) : scope));
-    const [lodYear, setLodYear] = useState(settings.lod?.year ?? String(new Date().getFullYear()));
-    const [gadYear, setGadYear] = useState(settings.gad?.year ?? new Date().getFullYear());
-    const [asOfMonth, setAsOfMonth] = useState(settings.physical?.asOfMonth ?? new Date().getMonth());
+    const [fundingScope, setFundingScope] = useState<DashboardScope>(() => {
+        const defaults = reportDefaultFundingScope(access, new Date().getFullYear());
+        return structuredClone(source === 'IPO Level of Development' ? defaults : {
+            ...defaults, operatingUnits: access.dashboard.allOus ? scope.operatingUnits : defaults.operatingUnits,
+            tiers: scope.tiers, fundSources: scope.fundSources,
+        });
+    });
+    const [reportingYear, setReportingYear] = useState(new Date().getFullYear());
     const [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [error, setError] = useState('');
     const [pdf, setPdf] = useState<{ loading: boolean; available: boolean; reason?: string }>({ loading: false, available: false });
     const stale = initialKey.current !== liveKey;
-    const needsFunding = source === 'IPO Level of Development';
 
     useEffect(() => {
         const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -72,8 +73,7 @@ export default function DashboardReportDialog({ source, scope, settings = {}, re
                 if (initialKey.current !== latestKey.current) throw new Error('Your filters or access changed. Close and reopen Download Report.');
             };
             const context = captureDashboardReportContext({
-                source, scope: fundingScope, references: reportReferences, access, buildVersion: loadedBuild.version,
-                physical: { ...settings.physical, asOfMonth }, lod: { ...settings.lod, year: lodYear }, gad: { ...settings.gad, year: gadYear },
+                source, scope: fundingScope, reportingYear, references: reportReferences, access, buildVersion: loadedBuild.version,
             });
             const { loadConsolidatedDashboardReport } = await import('../../lib/consolidatedReportLoader');
             const report = await loadConsolidatedDashboardReport(context, reportReferences, controller.signal);
@@ -104,9 +104,7 @@ export default function DashboardReportDialog({ source, scope, settings = {}, re
     ];
     const fields = [
         { field: 'operatingUnits' as const, label: 'Operating Unit', all: 'All Operating Units', choices: access.dashboard.allOus ? operatingUnits : operatingUnits.filter(ou => ou === access.operatingUnit), disabled: !access.dashboard.allOus },
-        { field: 'fundTypes' as const, label: 'Fund Type', all: 'All Fund Types', choices: fundTypes },
         { field: 'tiers' as const, label: 'Tier', all: 'All Tiers', choices: tiers },
-        { field: 'years' as const, label: 'Fund Year', all: 'All Fund Years', choices: [...new Set([...filterYears, String(new Date().getFullYear())])].sort().reverse() },
     ];
     return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>
         <section ref={dialog} className="modal-card dashboard-report-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} aria-busy={busy} tabIndex={-1} onKeyDown={event => {
@@ -126,16 +124,12 @@ export default function DashboardReportDialog({ source, scope, settings = {}, re
                     </fieldset>
                     {format === 'pdf' && (pdf.loading ? <p role="status">Checking PDF availability...</p> : !pdf.available && <p role="alert" className="form-error">{pdf.reason}</p>)}
                     <fieldset className="dashboard-report-dialog__fields" disabled={busy || stale}>
-                        {needsFunding && <div className="dashboard-report-dialog__funding">{fields.map(field => <ScopeMultiSelect key={field.field} label={field.label} allLabel={field.all} value={fundingScope[field.field]} options={field.choices.map(choice => ({ value: choice, label: choice }))} disabled={field.disabled} onChange={selection => updateScope(field.field, selection)} />)}
+                        <div className="dashboard-report-dialog__funding">
+                            <FundYearField label="Reporting Year" value={reportingYear} onChange={setReportingYear} trackFormDraft={false} disabled={busy || stale} />
+                            {fields.map(field => <ScopeMultiSelect key={field.field} label={field.label} allLabel={field.all} value={fundingScope[field.field]} options={field.choices.map(choice => ({ value: choice, label: choice }))} disabled={field.disabled} onChange={selection => updateScope(field.field, selection)} />)}
                             <ScopeMultiSelect label="Fund Source" allLabel="All Fund Sources" value={fundingScope.fundSources} options={sourceOptions} onChange={selection => updateScope('fundSources', selection)} />
-                        </div>}
-                        <div className="dashboard-report-dialog__periods">
-                            <label className="major-filter-field"><span className="form-label">Physical Reporting Month</span><select className="form-control" value={asOfMonth} onChange={event => setAsOfMonth(Number(event.target.value))}>{months.map((month, i) => <option key={month} value={i}>{month}</option>)}</select></label>
-                            {access.gad.view && <FundYearField label="PIMME Assessment Year" value={gadYear} onChange={year => setGadYear(year)} trackFormDraft={false} disabled={busy || stale} />}
-                            {access.lod.view && <div className="major-filter-field"><label className="dashboard-report-dialog__latest"><input type="checkbox" checked={lodYear === 'All'} onChange={event => setLodYear(event.target.checked ? 'All' : settings.lod?.year !== 'All' && settings.lod?.year || String(new Date().getFullYear()))} />Latest Assessment Per IPO</label>
-                                {lodYear !== 'All' && <FundYearField label="LOD Assessment Year" value={lodYear} onChange={year => setLodYear(String(year))} trackFormDraft={false} disabled={busy || stale} />}
-                            </div>}
                         </div>
+                        <p className="dashboard-report-dialog__status">Current FY {reportingYear} / Continuing FY {reportingYear - 1}</p>
                     </fieldset>
                     {stale && <p className="form-error" role="alert">Your filters or access changed. Close and reopen Download Report.</p>}
                     {error && <p className="form-error" role="alert">{error}</p>}

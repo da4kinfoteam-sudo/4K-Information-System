@@ -7,12 +7,13 @@ import path from 'node:path';
 const output = await mkdtemp(path.join(tmpdir(), '4kis-consolidated-final-'));
 const npm = process.env.npm_execpath || path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
 const commands = [
-    ['model', ['scripts/run-consolidated-report-model-check.mjs']],
+    ['model', ['scripts/run-reporting-year-model-check.mjs']],
+    ['presentation', ['scripts/run-reporting-year-presentation-check.mjs']],
     ['loader', ['scripts/run-consolidated-report-loader-check.mjs']],
     ['physical-parity', ['scripts/run-physical-dashboard-model-check.mjs']],
     ['financial-fpi-parity', ['scripts/run-financial-fpi-model-parity-check.mjs']],
     ['lod-gad-parity', ['scripts/run-lod-gad-extraction-check.mjs']],
-    ['native-pptx', ['scripts/run-consolidated-report-powerpoint-check.mjs']],
+    ['native-pptx', ['scripts/run-report-template-package-check.mjs']],
     ['consolidated-ui', ['scripts/run-consolidated-report-ui-check.mjs']],
     ['dashboard-scope', ['scripts/run-dashboard-scope-check.mjs']],
     ['dashboard-scope-ui', ['scripts/run-dashboard-scope-ui-check.mjs']],
@@ -28,7 +29,7 @@ const commands = [
     ['build', [npm, 'run', 'build']],
 ];
 async function receipt() {
-    const files = [...new Set(execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { encoding: 'utf8' }).split('\0').filter(file => /\.(?:tsx?|mjs|json|css|html|ps1|jpe?g|png)$/.test(file)))].sort();
+    const files = [...new Set(execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { encoding: 'utf8' }).split('\0').filter(file => /\.(?:tsx?|mjs|json|css|html|ps1|jpe?g|png|pptx)$/.test(file)))].sort();
     const result = {};
     for (const file of files) {
         try { result[file] = createHash('sha256').update(await readFile(file)).digest('hex'); }

@@ -41,4 +41,18 @@ await check('gateway rejects unsafe origin method malformed JSON and unexpected 
     const response=await handler(new Request('https://example.test',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'session_start',identifier:'fixture',password:'fixture'})}));
     assert.equal(response.status,503);assert(!(await response.text()).includes('secret'));
 });
+await check('Awards timeouts and capacity limits are explicit and diagnostics never contain request or SQL data',async()=>{
+    const events=[];let thrown={code:'57014',message:'SELECT private financial payload and secret-session',details:'secret details'};
+    const handler=createResourcesHandler({origins:['https://allowed.test'],rpc:async()=>null,awards:async()=>{throw thrown;},diagnostics:event=>events.push(event)});
+    const request=(operation='preview')=>new Request('https://allowed.test/resources',{method:'POST',headers:{origin:'https://allowed.test','content-type':'application/json','x-resource-session':'f'.repeat(64)},body:JSON.stringify({action:'awards',operation,args:{password:'never-log-password',scope:{ous:['private-OU']}}})});
+    let response=await handler(request()),body=await response.json();assert.equal(response.status,504);assert.equal(body.code,'TIMEOUT');assert.match(body.error,/too long/);
+    assert.equal(events[0].operation,'preview');assert.equal(events[0].sqlState,'57014');assert(events[0].durationMs>=0);assert.match(events[0].reference,/^[a-f0-9-]{36}$/);
+    thrown={code:'54000',message:'private source capacity limit'};response=await handler(request());body=await response.json();assert.equal(response.status,413);assert.equal(body.code,'CAPACITY_LIMIT');
+    thrown={code:'42501',message:'private denied'};assert.equal((await handler(request())).status,403);
+    thrown={code:'40001',message:'private conflict'};assert.equal((await handler(request())).status,409);
+    thrown={code:'XX000',message:'private SQL'};assert.equal((await handler(request('secret-operation'))).status,503);assert.equal(events.at(-1).operation,'unsupported');
+    const serialized=JSON.stringify(events);for(const secret of ['SELECT','private','secret','never-log','password','scope','args'])assert(!serialized.includes(secret),secret);
+    const broken=createResourcesHandler({origins:[],rpc:async()=>null,awards:async()=>{throw {code:'57014'};},diagnostics:()=>{throw Error('logging failed')}});
+    assert.equal((await broken(new Request('https://allowed.test/resources',{method:'POST',headers:{'content-type':'application/json','x-resource-session':'f'.repeat(64)},body:JSON.stringify({action:'awards',operation:'finalize',args:{}})}))).status,504);
+});
 console.log(`${checks} Resources protocol checks passed. No external service called.`);

@@ -1,5 +1,57 @@
 # Resources Rollout Gate
 
+## Awards Source Timeout Correction (Locally Verified, 2026-12-01)
+
+Production baseline is1.10.3/Main `a421107`. The pending corrective migration
+`202612010001_awards_source_capture_performance.sql` changes only the Awards
+source query and the three capture/revalidation RPC timeout configurations.
+It does not rewrite business data, captures, controller values or winners.
+The Resources endpoint also needs the explicit timeout/capacity mappings and
+sanitized Awards diagnostics; the frontend retry correction is a separate
+deployment. None has been applied or deployed by local implementation.
+
+Final national/native API9 passes at `%TEMP%/4kis-dcf-native-J61O9F/awards-performance.json`:
+1962 records, exact value/hash parity, source24.822s to10.187s, actual PostgREST
+capture13.000s and refresh14.794s. Final API-only5 at
+`%TEMP%/4kis-dcf-native-m87CaU/awards-performance.json` proves thirty-second
+cancellation with no partial capture and hot schema-cache cutover without a
+restart. Existing8s limits outside Awards are unchanged. Source, calculation,
+versioning, gateway, MVCC/concurrency, UI/export/recovery, protocol/client,
+release identity, bundle, Deno, lint and build checks pass. These are local
+disposable fixtures, not hosted post-deployment certification.
+
+Do not promote until the native performance/API receipt and stable-source
+regressions are reviewed. The five-second source-read target remains unmet
+in the current synthetic1962-parent fixture; a longer timeout is not proof of
+that target. On2026-12-01 the user accepted preparing for review with the
+measured10.7s timing disclosed, not production deployment. Retain this limitation
+in the promotion review. Never change global role timeouts/work_mem, narrow a valid national
+cohort, truncate evidence or substitute a previous scope's result.
+
+Runtime validation uses native PostgreSQL17.7 and actual PostgREST14.5 on
+random loopback ports with disposable credentials/data only. Run
+`npm run test:awards-performance`; provide `POSTGREST_TEST_BINARY` when its
+binary is not at `%TEMP%/4kis-postgrest-14.5-runtime/postgrest.exe`. On Windows
+the runtime must include compatible libpq DLLs. This is test tooling, not a
+production dependency. The ordinary eight-second role timeout must remain
+effective outside the three Awards RPCs; capture, refresh and finalization
+must demonstrate their finite thirty-second allowance through PostgREST.
+The migration also sends `NOTIFY pgrst,'reload schema'` at commit so the running
+API refreshes its cached function settings. See the official
+[schema-cache reload guidance](https://docs.postgrest.org/en/stable/references/schema_cache.html).
+Verify the reload on the target; installation SQL success alone is not an API
+runtime receipt. The local API check removes/reapplies the exact runtime tail
+against one running PostgREST instance to test this cutover without a restart.
+
+After separate production authorization: apply/verify the corrective SQL,
+preserving signatures, owners, grants and business fingerprints; verify
+PostgREST's effective RPC timeout settings without running production test
+transfers/finalizations; deploy the compatible Resources endpoint and then
+the frontend. Record SQL, endpoint and Vercel identities separately. Verify
+normal provisional loading for an authorized real scope without creating
+test winners or changing inputs. Preserve every existing finalized version
+and receipt on rollback. Do not undo security closures or delete evidence.
+
 ## Awards Calculation And Versioning (Local, Not Promoted, 2026-11-26)
 
 The pending Resources endpoint now also hosts protected Awards operations and imports a deterministic generated calculator. The local six-tab controller, immutable result/history/restore workflow, compact header-filter tables and selected-version Excel export are connected. Financial lineage, explicit original-allocation replacement pools and retained-version paging are implemented locally. Complete the final unchanged-source verification receipt before calling the work locally verified; this is not deployment authorization.

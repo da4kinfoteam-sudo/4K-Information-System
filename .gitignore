@@ -29,5 +29,8 @@ public/*
 !public/report-template/
 !public/report-template/**
 assets/
+!public/assets/
+public/assets/*
+!public/assets/report-template-4kis-v1.pptx
 .vercel
 .edge-profile/

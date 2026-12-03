@@ -18,13 +18,15 @@ export interface ReportAccess {
 }
 
 export interface DashboardReportContext {
+    reportingYear: number;
+    fundingCohorts: ReadonlyArray<{ year: number; fundType: 'Current' | 'Continuing' }>;
     source: DashboardReportSource;
     scope: DashboardScope;
     labels: DashboardScopeLabels;
     access: ReportAccess;
     extractedAt: string;
     buildVersion: string;
-    templateVersion: 'rfo-02-v1';
+    templateVersion: '4kis-reporting-year-v1';
     physical: { viewMode: 'Annual' | 'Monthly'; asOfMonth: number };
     lod: { year: string; region: string; province: string; status: string; level: string };
     gad: { year: number; classification: string };
@@ -52,6 +54,8 @@ export interface ReportChart {
     unit?: string;
     maximum?: number;
     minimum?: number;
+    legend?: boolean;
+    colors?: string[];
 }
 
 export interface ReportSlide {
@@ -64,6 +68,16 @@ export interface ReportSlide {
     table?: ReportTable;
     charts?: ReportChart[];
     notes?: string[];
+    template?: {
+        sourceSlide: number;
+        fields: Record<string, string | string[]>;
+        hideShapes?: string[];
+        tables?: Array<{
+            cells?: Record<string, string>;
+            body?: { start: number; count: number; rows: string[][] };
+            bounds?: { y: number; height: number; columnWidths: number[] };
+        }>;
+    };
 }
 
 export interface ConsolidatedDashboardReport {

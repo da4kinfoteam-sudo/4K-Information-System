@@ -2,7 +2,9 @@ import { ResourceError, resourceJson, resourceSafeError, resourceUuid } from './
 
 type Rpc = (name: string, args: Record<string, unknown>) => Promise<unknown>;
 type Storage = (action: string, session: string, request: Request, data: Record<string, unknown>) => Promise<Response | unknown>;
-type Dependencies = { rpc: Rpc; storage?: Storage; awards?:(operation:string,session:string,args:unknown)=>Promise<unknown>; origins: string[] };
+export interface AwardsFailureDiagnostic {event:'awards_request_failed';operation:string;code:string;status:number;sqlState?:string;durationMs:number;reference:string;}
+type Dependencies = { rpc: Rpc; storage?: Storage; awards?:(operation:string,session:string,args:unknown)=>Promise<unknown>; origins: string[]; diagnostics?:(event:AwardsFailureDiagnostic)=>void };
+const awardOperations = new Set(['controller','save_controller','history','result','preview','finalize','restore','reconcile']);
 
 const mutations = new Set([
   'entry_save','entry_publish','entry_state','assignment_waive','file_reserve','submission_submit',
@@ -10,8 +12,9 @@ const mutations = new Set([
   'reportorial_source','reportorial_finalize','reportorial_reopen','session_end'
 ]);
 
-export function createResourcesHandler({rpc,storage,awards,origins}: Dependencies) {
+export function createResourcesHandler({rpc,storage,awards,origins,diagnostics=event=>console.warn(JSON.stringify(event))}: Dependencies) {
   return async (request: Request) => {
+    const started=performance.now();let awardOperation:string|null=null;
     const origin = request.headers.get('origin');
     const allowed = !origin || origins.includes(origin);
     const headers: Record<string,string> = {
@@ -39,6 +42,7 @@ export function createResourcesHandler({rpc,storage,awards,origins}: Dependencie
       if (!/^[a-f0-9]{64}$/.test(session)) throw new ResourceError('Verify your account to continue.',401,'SESSION_REQUIRED');
       if(action==='awards'&&awards){
         if(typeof body.operation!=='string')throw new ResourceError('Choose an Awards operation.');
+        awardOperation=awardOperations.has(body.operation)?body.operation:'unsupported';
         return json(await awards(body.operation,session,body.args));
       }
       if (action === 'read') {
@@ -68,6 +72,12 @@ export function createResourcesHandler({rpc,storage,awards,origins}: Dependencie
       throw new ResourceError('Unsupported Resources action.');
     } catch(error) {
       const safe=resourceSafeError(error);
+      if(awardOperation){
+        const code=(error as {code?:unknown})?.code;
+        const diagnostic:AwardsFailureDiagnostic={event:'awards_request_failed',operation:awardOperation,code:safe.code,status:safe.status,
+          ...(typeof code==='string'&&/^[0-9A-Z]{5}$/.test(code)?{sqlState:code}:{}),durationMs:Math.max(0,Math.round(performance.now()-started)),reference:crypto.randomUUID()};
+        try{diagnostics(diagnostic);}catch{/* Diagnostic delivery must not change the response or retry contract. */}
+      }
       return json({error:safe.message,code:safe.code},safe.status);
     }
   };

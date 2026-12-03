@@ -1,8 +1,30 @@
 {
   "schemaVersion": 1,
   "product": "4kis",
-  "currentReleaseId": "dcf-history-null-safety-supplemental-funding",
+  "currentReleaseId": "dashboard-report-awards-loading-fixes",
   "releases": [
+    {
+      "id": "dashboard-report-awards-loading-fixes",
+      "version": "1.10.4",
+      "kind": "fix",
+      "title": "Dashboard presentation and Awards loading fixes",
+      "releaseDate": "2026-12-03",
+      "pr": 113,
+      "sections": {
+        "Fixed": [
+          "Awards source loading processes complete national selections more efficiently, with bounded processing time and clearer retry messages.",
+          "Refreshing Awards no longer starts duplicate provisional calculations while controller and history information reload.",
+          "Dashboard presentations use the approved template and an explicit Reporting Year, with separate Current and Continuing indicators and Current-only overview summaries.",
+          "Annual financial figures use dated transactions; undated legacy amounts remain visible for manual year allocation rather than being assigned an assumed year."
+        ],
+        "Improved": [
+          "All five dashboard download screens share Operating Unit, Tier and Fund Source selections, with existing access restrictions preserved.",
+          "Presentations retain editable charts and tables, independent LOD and PIMME assessment years, manual placeholders and correct generated page numbers.",
+          "Existing reported amounts, saved Awards versions and original target records remain unchanged."
+        ],
+        "Affected Pages": ["Awards And Rankings Dashboard", "Physical Dashboard", "Financial Dashboard", "IPO Level of Development Dashboard", "GAD Dashboard", "Farm Productivity and Income Dashboard", "System Information"]
+      }
+    },
     {
       "id": "dcf-history-null-safety-supplemental-funding",
       "version": "1.10.3",

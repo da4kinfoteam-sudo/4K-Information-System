@@ -107,6 +107,8 @@ export async function resourceJson(request: Request) {
 export function resourceSafeError(error: unknown) {
   if (error instanceof ResourceError) return error;
   const value = error as {code?: string; message?: string};
+  if (value?.code === '57014') return new ResourceError('The request took too long to complete. Retry without changing your request.', 504, 'TIMEOUT');
+  if (value?.code === '54000') return new ResourceError('This selection exceeds the supported processing limit. Choose a smaller selection.', 413, 'CAPACITY_LIMIT');
   if (value?.code === '28000') return new ResourceError('Your Resources session expired. Verify your account again.', 401, 'SESSION_REQUIRED');
   if (value?.code === '42501') return new ResourceError('Access denied or this record is unavailable.', 403, 'ACCESS_DENIED');
   if (['40001', '23505'].includes(value?.code || '')) return new ResourceError('This record changed. Refresh its current details before saving.', 409, 'CONFLICT');

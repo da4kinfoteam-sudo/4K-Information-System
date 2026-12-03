@@ -12,6 +12,15 @@ import { pathToFileURL } from 'node:url';
 import { createReleaseBuild } from './helpers/release-build.mjs';
 
 const require = createRequire(import.meta.url);
+const { SaxesParser } = require('saxes');
+const tableRows = xml => {
+    const parser = new SaxesParser({ xmlns: false }), rows = [];
+    let row, cell, inText = false;
+    parser.on('opentag', tag => { if (tag.name === 'a:tr') row = []; if (tag.name === 'a:tc') cell = ''; if (tag.name === 'a:t') inText = true; });
+    parser.on('text', value => { if (inText && cell !== undefined) cell += value; });
+    parser.on('closetag', tag => { if (tag.name === 'a:t') inText = false; if (tag.name === 'a:tc') { row.push(cell); cell = undefined; } if (tag.name === 'a:tr') { rows.push(row); row = undefined; } });
+    parser.write(xml).close(); return rows;
+};
 const { chromium } = require(path.join(process.env.PLAYWRIGHT_NODE_MODULES || 'C:/Users/joelm/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules', 'playwright'));
 const artifacts = await mkdtemp(path.join(tmpdir(), '4kis-consolidated-ui-'));
 const release = createReleaseBuild({ root: process.cwd(), env: {} });
@@ -44,6 +53,7 @@ const references=[{id:1,uid:'FS-1',label:'4K Fund',is_active:true},{id:2,uid:'FS
 const ipos=Array.from({length:21},(_,i)=>({id:i+1,name:'Synthetic IPO '+(i+1),region:ouToRegionMap[i%2?'RPMO 2':'RPMO 1'],location:'Barangay, Municipality, Province '+(i%3+1),ancestralDomainNo:'AD-'+(i%3+1),totalMembers:20,totalFemaleMembers:12,totalMaleMembers:8,isWomenLed:i%2===0,commodities:[]}));
 const subprojects=Array.from({length:12},(_,i)=>({id:i+1,uid:'SP-TEST-'+i,name:'Synthetic Subproject '+(i+1),fundingYear:year,operatingUnit:i%2?'RPMO 2':'RPMO 1',tier:'Tier 1',fundType:'Current',fundSourceUid:i%3?'FS-1':'FS-2',status:'Completed',workflow_status:'APPROVED',ipo_id:i+1,indigenousPeopleOrganization:ipos[i].name,estimatedCompletionDate:year+'-08-01',actualCompletionDate:year+'-08-14',actualFemaleBeneficiaries:3,actualMaleBeneficiaries:2,commodities:[{name:'Synthetic Rice',typeName:'Crop',area:2,averageYield:500,actualYield:400,income:200,marketingPercentage:50,foodSecurityPercentage:20}],details:[{id:101+i,type:'Equipment',particulars:'Synthetic Equipment',expenseParticular:'Equipment',uacsCode:'50299030-00',unitOfMeasure:'unit',numberOfUnits:1,pricePerUnit:1000.25,obligationMonth:year+'-07',disbursementMonth:year+'-08',deliveryDate:year+'-08-01',actualDeliveryDate:year+'-08-14',actualNumberOfUnits:1,isCompleted:true,obligations:[{id:i+1,date:year+'-07-01',amount:300.25}],disbursements:[{id:i+101,date:year+'-08-01',amount:200.15}]}]}));
 const activities=[{id:101,uid:'ACT-TEST-1',type:'Training',name:'Synthetic Training',fundingYear:year,operatingUnit:'RPMO 1',tier:'Tier 1',fundType:'Current',fundSourceUid:'FS-1',status:'Completed',workflow_status:'APPROVED',participatingIpos:[ipos[0].name],participatingIpoIds:[1],date:year+'-08-01',endDate:year+'-08-01',actualDate:year+'-08-01',targetMaleParticipants:10,targetFemaleParticipants:10,actualMaleParticipants:7,actualFemaleParticipants:8,expenses:[]}];
+activities.forEach(row=>{row.component='Social Preparation'});
 subprojects.forEach(row=>{row.subprojectCommodities=row.commodities;delete row.commodities;row.actualPWD=0;row.actualYouth=2});
 activities.forEach(row=>{row.participating_ipo_ids=row.participatingIpoIds;row.participantsMale=10;row.participantsFemale=10;row.actualParticipantsMale=7;row.actualParticipantsFemale=8;row.actualYouth=3;row.actualPWD=1});
 const assessments=ipos.map((ipo,i)=>({id:i+1,ipo_id:ipo.id,year,total_score:100,computed_level:5,is_complete:true,answered_question_count:1,required_question_count:1}));
@@ -110,8 +120,10 @@ try {
         await page.getByRole('button', { name: 'Download Report', exact: true }).waitFor();
         await page.waitForFunction(() => !document.querySelector('button[disabled] .btn-text')?.textContent?.includes('Download Report'));
         await open();
-        if (source === 'IPO Level of Development') assert.equal(await page.getByRole('button', { name: 'Fund Year', exact: true }).count(), 1, 'LOD asks for explicit funding scope');
-        else assert.equal(await page.getByRole('button', { name: 'Fund Year', exact: true }).count(), 1, 'Only page filter, not a second modal funding controller');
+        const exportDialog = page.getByRole('dialog', { name: 'Download Report' });
+        assert.equal(await exportDialog.getByLabel('Reporting Year', { exact: true }).count(), 1);
+        for (const label of ['Operating Unit', 'Tier', 'Fund Source']) assert.equal(await exportDialog.getByRole('button', { name: label, exact: true }).count(), 1);
+        assert.equal(await exportDialog.getByText('Physical Reporting Month', { exact: true }).count(), 0);
         const pendingDownload = page.waitForEvent('download', { timeout: 120_000 });
         await page.getByRole('button', { name: 'Download', exact: true }).click();
         const download = await pendingDownload;
@@ -120,13 +132,13 @@ try {
         const zip = await JSZip.loadAsync(await readFile(target));
         const slideFiles = Object.keys(zip.files).filter(name => /^ppt\/slides\/slide\d+\.xml$/.test(name));
         const xml = (await Promise.all(slideFiles.map(name => zip.file(name).async('string')))).join('\n');
-        for (const text of ['Physical Performance Scorecard', 'Financial Snapshot', 'GAD Financial Attribution', 'Level Of Development', 'Farm Productivity And Income']) assert(xml.includes(text), `${source}:${text}`);
+        for (const text of ['Physical Performance', 'Financial Performance', 'GAD Financial Attribution', 'Level of Development', 'Production and Food Security']) assert(xml.includes(text), `${source}:${text}`);
         assert(!xml.includes('synthetic-only'), 'Account proof must not enter report');
         assert(!xml.includes('Synthetic Rice'), 'Commodity detail rows stay in the dashboard, not the overview deck');
-        assert(xml.includes('4.8 MT'), 'FPI overview retains aggregated actual crop yield');
+        assert(xml.includes('4.80 MT'), 'FPI overview retains aggregated actual crop yield');
         assert(xml.includes('Training Actual Participants'), 'GAD includes the recorded training sex distribution');
-        assert(!xml.includes('<a:tbl>'), 'Overview deck has no native tables');
-        assert.equal(slideFiles.length, 17, 'One-year overview stays concise regardless of list rows');
+        assert(xml.includes('<a:tbl>'), 'Annual presentation retains native template summary tables');
+        assert(slideFiles.length > 17 && slideFiles.length < 70, 'Conditional annual slides follow the template instead of item-level detail lists');
         assert(!xml.includes('Synthetic IPO '), 'Per-IPO monitoring and membership records are not exported');
         assert(!xml.includes('Cagayan Valley Region'), 'Sample regional title must not carry over');
         generated.push({ source, slides: slideFiles.length, path: target });
@@ -175,7 +187,8 @@ try {
     const singleZip = await JSZip.loadAsync(await readFile(singlePath));
     const singleText = (await Promise.all(Object.keys(singleZip.files).filter(name => /^ppt\/slides\/slide\d+\.xml$/.test(name)).map(name => singleZip.file(name).async('string')))).join('\n');
     assert(singleText.includes('6,001.50'), 'single-OU financial allocation uses exactly six scoped subprojects');
-    assert(singleText.includes('6 / 6'), 'single-OU financial entry point also scopes physical accomplishments');
+    const rows = tableRows(await singleZip.file('ppt/slides/slide4.xml').async('string'));
+    assert.deepEqual(rows.find(row => row[0] === 'Subprojects')?.slice(1, 3), ['6', '6'], 'single-OU financial entry point also scopes physical accomplishments');
     assert(!singleText.includes('RPMO 2'), 'other OU data must not appear in shared sections');
     await close();
     for (const width of [1440, 820, 390, 320]) {
@@ -193,4 +206,12 @@ try {
     assert.deepEqual(network, [], 'no production/business requests; existing static font requests are allowed');
     await writeFile(path.join(artifacts, 'receipt.json'), JSON.stringify({ generated, errors, network }, null, 2));
     console.log(`PASS all five real dashboard entry points, full PPTX downloads, private PDF protocol, empty configuration, error, access change and four responsive layouts. Artifacts: ${artifacts}`);
+} catch (failure) {
+    const page = browser?.contexts()[0]?.pages()[0];
+    if (page) {
+        await page.screenshot({ path: path.join(artifacts, 'failure.png') }).catch(() => {});
+        console.error('Visible alerts:', await page.getByRole('alert').allTextContents());
+    }
+    console.error(`UI artifacts: ${artifacts}`);
+    throw failure;
 } finally { await browser?.close(); await server.close(); }

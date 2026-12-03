@@ -9,7 +9,7 @@ import {PARENT_ACTUAL_FIELDS} from '../lib/budgetItemTransferRules.ts';
 const db=await createDcfRevisionFixture({seed:false});let passed=0;
 const check=async(name,run)=>{await run();passed++;console.log('PASS '+name);};
 const rpc=async(name,args)=>(await db.query(`select ${name}(${Object.keys(args).map((k,i)=>`${k}=>$${i+1}`).join(',')}) value`,Object.values(args))).rows[0].value;
-const migrations=['202611030002_dcf_revision_mutations.sql','202611200001_resources_foundation.sql','202611200002_resources_workflows.sql','202611200003_resources_reads.sql','202606290001_award_rankings.sql','202611250002_awards_versioned_results.sql','202611250003_awards_source_capture.sql','202611260001_awards_controller_privacy.sql'];
+const migrations=['202611030002_dcf_revision_mutations.sql','202611200001_resources_foundation.sql','202611200002_resources_workflows.sql','202611200003_resources_reads.sql','202606290001_award_rankings.sql','202611250002_awards_versioned_results.sql','202611250003_awards_source_capture.sql','202611260001_awards_controller_privacy.sql','202612010001_awards_source_capture_performance.sql'];
 const calculatorBundle=await bundleAwardsCalculator(),{calculateCapturedAwards}=await import('data:text/javascript;base64,'+Buffer.from(calculatorBundle.code).toString('base64'));
 try{
     for(const name of migrations)await db.exec(await readFile('supabase/migrations/'+name,'utf8'));
