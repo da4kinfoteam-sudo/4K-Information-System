@@ -11,7 +11,7 @@ export async function createAwardsBrowserFixture(output,{port=0}={}){
     const db=await createDcfRevisionFixture({seed:false});
     try{
         await db.exec(`update users set username='root',"fullName"='System Administrator' where id=1;update users set "operatingUnit"='RPMO 1' where id=2;`);
-        for(const file of ['202611030002_dcf_revision_mutations.sql','202611200001_resources_foundation.sql','202611200002_resources_workflows.sql','202611200003_resources_reads.sql','202606290001_award_rankings.sql','202611250002_awards_versioned_results.sql','202611250003_awards_source_capture.sql','202611260001_awards_controller_privacy.sql'])await db.exec(await readFile('supabase/migrations/'+file,'utf8'));
+        for(const file of ['202611030002_dcf_revision_mutations.sql','202611200001_resources_foundation.sql','202611200002_resources_workflows.sql','202611200003_resources_reads.sql','202606290001_award_rankings.sql','202611250002_awards_versioned_results.sql','202611250003_awards_source_capture.sql','202611260001_awards_controller_privacy.sql','202612010001_awards_source_capture_performance.sql'])await db.exec(await readFile('supabase/migrations/'+file,'utf8'));
         await db.exec(`insert into award_manual_scores(fund_year,period,operating_unit,reportorial_required,reportorial_submitted,national_activities_required,national_activities_attended) values(2024,'Q3','RPMO 1',5,4,2,1)`);
         const parents=[];
         for(const [ou,amount] of [['RPMO 1',100],['RPMO 2',200]]){

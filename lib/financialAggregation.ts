@@ -16,6 +16,8 @@ export interface FinancialAggregationFilters {
     fundType?: string | 'All';
     includeUnapproved?: boolean;
     includeTaggedExclusions?: boolean;
+    /** Export-only evidence: retain signed/net-zero disbursement arrays or legacy monthly amounts. */
+    includeZeroActualEntries?: boolean;
 }
 
 export interface FinancialBucket {
@@ -384,6 +386,7 @@ const addLineItem = (
     if (alloc === 0 && obli === 0 && disb === 0
         && targetObligationTotal === 0 && targetDisbursementTotal === 0
         && !hasActualObligationRecords(line)
+        && !(filters.includeZeroActualEntries && (line.disbursements?.length || MONTH_KEYS.some(month => toNumber(line[`actualDisbursement${month}`]) !== 0)))
         && (!filters.includeTaggedExclusions || excludedTargetAllocation === 0)) return;
 
     items.push({

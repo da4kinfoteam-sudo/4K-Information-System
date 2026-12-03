@@ -19,7 +19,7 @@ const waiting=async()=>{const until=Date.now()+6000;while(Date.now()<until){cons
 const check=async(name,run)=>{try{await run();passed++;console.log('PASS '+name);}finally{await a.exec('rollback');await b.exec('rollback');}};
 try{
     await createDcfRevisionFixture({seed:false,database:db});
-    for(const name of ['202611030002_dcf_revision_mutations.sql','202611200001_resources_foundation.sql','202611200002_resources_workflows.sql','202611200003_resources_reads.sql','202606290001_award_rankings.sql','202611250002_awards_versioned_results.sql','202611250003_awards_source_capture.sql','202611260001_awards_controller_privacy.sql'])await db.exec(await readFile('supabase/migrations/'+name,'utf8'));
+    for(const name of ['202611030002_dcf_revision_mutations.sql','202611200001_resources_foundation.sql','202611200002_resources_workflows.sql','202611200003_resources_reads.sql','202606290001_award_rankings.sql','202611250002_awards_versioned_results.sql','202611250003_awards_source_capture.sql','202611260001_awards_controller_privacy.sql','202612010001_awards_source_capture_performance.sql'])await db.exec(await readFile('supabase/migrations/'+name,'utf8'));
     a=await native.connect();b=await native.connect();b.pid=(await b.query('select pg_backend_pid() pid')).rows[0].pid;
     assert.equal(new Set([native.server.pid,b.pid,(await a.query('select pg_backend_pid() pid')).rows[0].pid]).size,3);
     console.log(JSON.stringify({server:native.server,artifacts:native.artifacts}));

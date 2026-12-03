@@ -1,6 +1,7 @@
 import { operatingUnits, ouToRegionMap, type RefFundSource } from '../constants';
 import { dashboardDataScope, selectionValues } from './dashboardScope';
-import { reportSectionScope } from './dashboardReportContext';
+import { reportCohortScope, reportSectionScope } from './dashboardReportContext';
+import type { DashboardReportSources } from './dashboardReportSources';
 import { loadDashboardReportSources } from './scopedDataFetch';
 import { loadGadDashboardAssessments } from './gadDashboardLoader';
 import { loadLodDashboardData } from './lodDashboardLoader';
@@ -14,8 +15,14 @@ export async function loadConsolidatedDashboardReport(context: DashboardReportCo
     signal?.throwIfAborted();
     const program = reportSectionScope(context, 'program');
     if (!hasOus(program)) throw new Error('Your Operating Unit scope is unavailable.');
-    const request = dashboardDataScope(program!, 'consolidated_dashboard_report', context.access.dashboard.allOus, context.access.actorId) as DataScope;
-    const sources = await loadDashboardReportSources(request, references, signal);
+    // Keep pairs exact at the database boundary; a two-year/two-type IN query leaks wrong cohorts.
+    const cohorts: DashboardReportSources[] = [];
+    for (const fundType of ['Current', 'Continuing'] as const) {
+        const request = dashboardDataScope(reportCohortScope(context, fundType, program!), 'consolidated_dashboard_report', context.access.dashboard.allOus, context.access.actorId) as DataScope;
+        cohorts.push(await loadDashboardReportSources(request, references, signal, cohorts[0]));
+        signal?.throwIfAborted();
+    }
+    const sources = mergeReportCohortSources(cohorts);
     signal?.throwIfAborted();
     const gadScope = reportSectionScope(context, 'gad');
     const gadAssessments = hasOus(gadScope) ? await loadGadDashboardAssessments({
@@ -33,4 +40,16 @@ export async function loadConsolidatedDashboardReport(context: DashboardReportCo
     }) : undefined;
     signal?.throwIfAborted();
     return buildConsolidatedDashboardReport(context, { sources, references, gadAssessments, lod });
+}
+
+export function mergeReportCohortSources(cohorts: DashboardReportSources[]): DashboardReportSources {
+    const merge = <K extends keyof DashboardReportSources>(key: K): DashboardReportSources[K] => {
+        const rows = new Map<string, DashboardReportSources[K][number]>();
+        for (const cohort of cohorts) for (const row of cohort[key]) rows.set(String(row.id), row);
+        return [...rows.values()] as DashboardReportSources[K];
+    };
+    return {
+        subprojects: merge('subprojects'), activities: merge('activities'), ipos: merge('ipos'),
+        officeReqs: merge('officeReqs'), staffingReqs: merge('staffingReqs'), otherProgramExpenses: merge('otherProgramExpenses'), marketingPartners: merge('marketingPartners'),
+    };
 }

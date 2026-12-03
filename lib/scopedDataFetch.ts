@@ -705,7 +705,7 @@ export async function loadScopedAppData(scope: DataScope): Promise<ScopedAppData
 }
 
 /** Read-only report fetch: no sample fallback or unrelated reference/media queries. */
-export async function loadDashboardReportSources(scope: DataScope, references: RefFundSource[], signal?: AbortSignal): Promise<DashboardReportSources> {
+export async function loadDashboardReportSources(scope: DataScope, references: RefFundSource[], signal?: AbortSignal, common?: Pick<DashboardReportSources, 'ipos' | 'marketingPartners'>): Promise<DashboardReportSources> {
   signal?.throwIfAborted();
   if (!supabase) throw new Error('Report data is unavailable because the database connection is not ready.');
   if (!scope.requestedBy) throw new Error('Sign in before generating a report.');
@@ -716,8 +716,8 @@ export async function loadDashboardReportSources(scope: DataScope, references: R
     fetchScopedBusinessTable('office_requirements', normalized, 'fundYear', references, signal),
     fetchScopedBusinessTable('staffing_requirements', normalized, 'fundYear', references, signal),
     fetchScopedBusinessTable('other_program_expenses', normalized, 'fundYear', references, signal),
-    fetchScopedIpos(normalized, signal),
-    fetchScopedMarketingPartners(normalized, signal),
+    common ? Promise.resolve(common.ipos) : fetchScopedIpos(normalized, signal),
+    common ? Promise.resolve(common.marketingPartners) : fetchScopedMarketingPartners(normalized, signal),
   ]);
   signal?.throwIfAborted();
   const ledger = await fetchScopedFinancialRows(subprojects, activities, officeReqs, staffingReqs, otherProgramExpenses, signal);

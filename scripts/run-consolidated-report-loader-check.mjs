@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 
 const requests = [], tables = {};
-let failTable = '', enabled = true;
+let failTable = '', failCohort = '', enabled = true;
 const client = { from(table) {
     const filters = [];
     const evaluate = () => {
         requests.push({ table, filters: structuredClone(filters) });
-        if (failTable === table) return { data: null, error: new Error('Synthetic read failure') };
+        if (failTable === table && (!failCohort || filters.some(filter => filter.field === 'fundType' && filter.value.includes(failCohort)))) return { data: null, error: new Error('Synthetic read failure') };
         return { error: null, data: (tables[table] ?? []).filter(row => filters.every(filter => filter.kind === 'legacy' ? row.fundSourceUid == null || row.fundSourceUid === '' : filter.kind === 'in' ? filter.value.includes(row[filter.field]) : filter.kind === 'gte' ? row[filter.field] >= filter.value : filter.kind === 'lte' ? row[filter.field] <= filter.value : row[filter.field] === filter.value)) };
     };
     const query = {
@@ -58,5 +58,32 @@ try {
     const missing = await loadDashboardReportSources({ ...request, canViewAllOus: false, operatingUnit: '', operatingUnits: [] }, references);
     assert.equal(missing.subprojects.length, 0);
     assert.equal(requests.length, 0, 'missing Own OU causes no broad read');
+    globalThis.window = {};
+    const { captureDashboardReportContext } = await server.ssrLoadModule('/lib/dashboardReportContext.ts');
+    const { loadConsolidatedDashboardReport } = await server.ssrLoadModule('/lib/consolidatedReportLoader.ts');
+    const context = captureDashboardReportContext({ source: 'Financial', reportingYear: 2026, scope, references, buildVersion: 'synthetic-only', access: { actorId: '1', operatingUnit: 'RPMO 1', dashboard: { view: true, allOus: true }, gad: { view: false, allOus: false }, lod: { view: false, allOus: false } } });
+    tables.subprojects.push({ ...base, id: 30, fundingYear: 2025, fundType: 'Continuing' }, { ...base, id: 31, fundingYear: 2026, fundType: 'Continuing' });
+    await loadConsolidatedDashboardReport(context, references);
+    for (const table of business) {
+        const reads = requests.filter(row => row.table === table);
+        const pairs = new Set();
+        for (const read of reads) {
+            const yearColumn = ['subprojects', 'activities'].includes(table) ? 'fundingYear' : 'fundYear';
+            const years = read.filters.find(row => row.field === yearColumn).value;
+            const types = read.filters.find(row => row.field === 'fundType').value;
+            assert.equal(years.length, 1); assert.equal(types.length, 1);
+            const pair = `${years[0]}:${types[0]}`; pairs.add(pair);
+            assert(['2026:Current', '2025:Continuing'].includes(pair), `${table} never requests a crossed funding pair`);
+        }
+        assert.deepEqual([...pairs].sort(), ['2025:Continuing', '2026:Current']);
+    }
+    assert.equal(requests.filter(row => row.table === 'ipos').length, 1, 'shared authorized registry is reused within this export');
+    assert.equal(requests.filter(row => row.table === 'marketing_partners').length, 1, 'shared OU marketing data is reused within this export');
+    failTable = 'activities'; failCohort = 'Continuing';
+    await assert.rejects(() => loadConsolidatedDashboardReport(context, references), /Synthetic read failure/, 'second-cohort failure must not yield a partial report');
+    failTable = ''; failCohort = '';
+    const controller = new AbortController(); controller.abort(); requests.length = 0;
+    await assert.rejects(() => loadConsolidatedDashboardReport(context, references, controller.signal));
+    assert.equal(requests.length, 0, 'cancelled export does not start another source fetch');
     console.log('PASS report source loading is funding/OU/UID bounded, parent-ledger scoped, read-only and fails closed.');
 } finally { await server.close(); delete globalThis.__consolidatedReadClient; }
