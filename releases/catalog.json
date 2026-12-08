@@ -1,8 +1,26 @@
 {
   "schemaVersion": 1,
   "product": "4kis",
-  "currentReleaseId": "ppt-reviewed-slides-calculation-fix",
+  "currentReleaseId": "staffing-hire-date-persistence-fix",
   "releases": [
+    {
+      "id": "staffing-hire-date-persistence-fix",
+      "version": "1.10.7",
+      "kind": "fix",
+      "title": "Staffing hire date saving correction",
+      "releaseDate": "2026-12-08",
+      "pr": 116,
+      "sections": {
+        "Fixed": [
+          "Saving a Staffing Requirement hire date retains the date together with the Filled status.",
+          "Financial updates and legacy record loading no longer replace the Staffing hire date with an obligation date or a blank value."
+        ],
+        "Improved": [
+          "Existing financial entries, historical records, permissions and screen styling remain unchanged."
+        ],
+        "Affected Pages": ["Staffing Requirements", "Staffing Requirement Details", "Physical Accomplishment", "Financial Accomplishment", "System Information"]
+      }
+    },
     {
       "id": "ppt-reviewed-slides-calculation-fix",
       "version": "1.10.6",

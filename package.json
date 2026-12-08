@@ -4,6 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "test:staffing-hire-date": "node scripts/run-staffing-hire-date-check.mjs",
+    "test:staffing-hire-date-ui": "node scripts/run-staffing-hire-date-ui-check.mjs",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
