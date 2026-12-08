@@ -93,7 +93,7 @@ export async function sqlRpc(db, name, args = {}) {
     return (await db.query(`select public.${quote(name)}(${keys.map((k,i) => `${quote(k)} => $${i+1}::${types[i]}`).join(',')}) data`, values)).rows[0].data;
 }
 
-export async function createHttpFixture({ harness = appHarness, name = 'e2e', auth = authModule, componentMocks = {} } = {}) {
+export async function createHttpFixture({ harness = appHarness, name = 'e2e', auth = authModule, componentMocks = {}, migrations = [] } = {}) {
     const artifacts = await mkdtemp(path.join(tmpdir(), `4kis-dcf-${name}-`));
     const db = await createDcfRevisionFixture({install:false});
     let server, browser;
@@ -104,7 +104,7 @@ export async function createHttpFixture({ harness = appHarness, name = 'e2e', au
         // ACF scope filters show the disposable records without manufacturing history.
         for(const domain of domains) await db.exec(`update ${quote(domain.table)} set ${quote(domain.lines && domain.type!=='staffing_requirement'?'fundingYear':'fundYear')}=2026`);
         await installDcfRevision(db);
-        for (const file of ['202611030002_dcf_revision_mutations.sql','202611030003_dcf_revision_restore.sql']) {
+        for (const file of ['202611030002_dcf_revision_mutations.sql','202611030003_dcf_revision_restore.sql', ...migrations]) {
             await db.exec(await readFile(path.join(root,'supabase/migrations',file),'utf8'));
         }
         const replacements = { supabaseClient: transportModule, 'contexts/AuthContext': auth,

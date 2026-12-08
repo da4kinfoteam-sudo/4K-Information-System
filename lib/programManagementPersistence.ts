@@ -23,6 +23,7 @@ const entryValue = (entry: ActualEntry, original?: ActualEntry) => ({
 });
 const ignoredFields = new Set(['id', 'uid', 'created_at', 'updated_at', 'revisionId', 'revision', 'history', 'obligations', 'disbursements', 'physical_accomplishment_submitted_at']);
 const financialField = (key: string) => key === 'actualAmount' || key === 'obligations' || key === 'disbursements' || /^actual(Obligation|Disbursement)/.test(key);
+const staffingHireDate = (entityType: ProgramManagementEntity, key: string) => entityType === 'staffing_requirements' && key === 'actualObligationDate';
 function normalizeProgramManagementDates(changes: Record<string, any>) {
     for (const key of ['obligationDate', 'disbursementDate', 'physicalDeliveryDate', 'actualDate', 'actualObligationDate', 'actualDisbursementDate']) {
         if (changes[key] === '') changes[key] = null;
@@ -50,7 +51,10 @@ export function hydrateProgramManagementState(base: ProgramManagementState, enti
             const entries = getProgramManagementStage(base, itemId, stage).entries.map(row => ({ ...row, amount: Number(row.amount) }));
             result[stage === 'obligation' ? 'obligations' : 'disbursements'] = entries;
             result[stage === 'obligation' ? 'actualObligationAmount' : 'actualDisbursementAmount'] = entries.reduce((total, row) => total + row.amount, 0);
-            result[stage === 'obligation' ? 'actualObligationDate' : 'actualDisbursementDate'] = entries.map(row => row.date || '').sort().at(-1) || null;
+            // Staffing's parent date is Date Hired, not a ledger summary.
+            if (!(entityType === 'staffing_requirements' && itemId === null && stage === 'obligation')) {
+                result[stage === 'obligation' ? 'actualObligationDate' : 'actualDisbursementDate'] = entries.map(row => row.date || '').sort().at(-1) || null;
+            }
             if (stage === 'disbursement') Object.assign(result, summarizeDisbursements(entries as any, record.fundYear || base.record.fundYear).monthlyFields);
         }
         return result;
@@ -107,10 +111,10 @@ export function applyProgramManagementMonthlyChanges(original: ActualEntry[], be
     return result;
 }
 
-function businessDiff(original: any, proposed: any, includeFinancial: boolean) {
+function businessDiff(original: any, proposed: any, includeFinancial: boolean, entityType?: ProgramManagementEntity) {
     const changes: Record<string, any> = {};
     for (const [key, value] of Object.entries(proposed)) {
-        if (ignoredFields.has(key) || (!includeFinancial && financialField(key))) continue;
+        if (ignoredFields.has(key) || (!includeFinancial && financialField(key) && !(entityType && staffingHireDate(entityType, key)))) continue;
         if (sameProgramManagementValue(original[key], value)) continue;
         // Numeric input normalization is not an intentional business change.
         if (typeof value === 'number' && original[key] != null && original[key] !== '' && Number(original[key]) === value) continue;
@@ -121,12 +125,12 @@ function businessDiff(original: any, proposed: any, includeFinancial: boolean) {
 
 export function buildProgramManagementChange(args: { entityType: ProgramManagementEntity; base: ProgramManagementState; original?: any; proposed: any; financial?: boolean; fields?: string[]; onlyItem?: string | null; onlyStage?: ActualStage; removedIds?: string[] }) {
     const before = args.original || hydrateProgramManagementState(args.base, args.entityType);
-    const changes = businessDiff(before, args.proposed, !!args.financial);
+    const changes = businessDiff(before, args.proposed, !!args.financial, args.entityType);
     if (args.fields) {
         for (const key of Object.keys(changes)) if (!args.fields.includes(key)) delete changes[key];
         for (const key of args.fields) if (!ignoredFields.has(key) && !sameProgramManagementValue(before[key], args.proposed[key])) changes[key] = args.proposed[key];
     }
-    if (args.financial) for (const key of Object.keys(changes)) if (financialField(key)) delete changes[key];
+    if (args.financial) for (const key of Object.keys(changes)) if (financialField(key) && !staffingHireDate(args.entityType, key)) delete changes[key];
     const financial: any[] = [];
     const nested = args.entityType === 'staffing_requirements' && (before.expenses?.length || args.proposed.expenses?.length);
     if (nested && changes.expenses) {

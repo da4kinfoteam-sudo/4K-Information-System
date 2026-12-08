@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createHttpFixture, state, history, versions, browserCall, confirmed, assertRollback, assertFinancialRestored, finish } from './helpers/dcf-revision-http-fixture.mjs';
 import { domains, fingerprints } from './helpers/dcf-revision-fixture.mjs';
 
-const f=await createHttpFixture({name:'program-management'}),{db,page,test}=f;
+const f=await createHttpFixture({name:'program-management',migrations:['202612080010_staffing_hire_date_persistence.sql']}),{db,page,test}=f;
 const actor={id:1,password:'fixture-password',role:'Super Admin',fullName:'Fixture Admin',operatingUnit:'NPMO'};
 const pmDomains=domains.slice(2);
 const open=(mode,type,id=1)=>page.evaluate(({mode,type,id})=>window.openFixture(mode,type,id),{mode,type,id});
