@@ -9,7 +9,7 @@
       "kind": "fix",
       "title": "Staffing hire date saving correction",
       "releaseDate": "2026-12-08",
-      "pr": null,
+      "pr": 116,
       "sections": {
         "Fixed": [
           "Saving a Staffing Requirement hire date retains the date together with the Filled status.",
