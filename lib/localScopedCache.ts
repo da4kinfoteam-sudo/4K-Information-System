@@ -334,6 +334,25 @@ export async function updateCachedDcfVersion(userId: string | number, entityType
   await tx.done;
 }
 
+export async function removeCachedActivities(userId: string | number, ids: number[]): Promise<void> {
+  const deleted = new Set(ids.map(Number));
+  if (!deleted.size) return;
+  const db = await getDb();
+  if (!db) return;
+  const tx = db.transaction(['scope_meta', 'records'], 'readwrite');
+  const records = await tx.objectStore('records').index('userId').getAll(String(userId));
+  for (const cached of records) {
+    const parent = cached.tableName === 'activities' && deleted.has(Number(cached.value.id));
+    const financial = (cached.tableName === 'financialObligations' || cached.tableName === 'financialDisbursements')
+      && cached.value.entity_type === 'activity_expense' && deleted.has(Number(cached.value.parent_id));
+    if (!parent && !financial) continue;
+    await tx.objectStore('records').delete(cached.key);
+    // Other linked tables in this scope must be refreshed rather than replayed.
+    await tx.objectStore('scope_meta').delete(cached.scopeKey);
+  }
+  await tx.done;
+}
+
 export const clearAllCache = async (): Promise<void> => {
   const db = await getDb();
   if (!db) return;
