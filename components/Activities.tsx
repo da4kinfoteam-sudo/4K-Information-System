@@ -37,7 +37,7 @@ interface ActivitiesProps {
     ipos: IPO[];
     activities: Activity[];
     setActivities: React.Dispatch<React.SetStateAction<Activity[]>>;
-    replaceActivities?: (records: Activity[]) => void;
+    onActivitiesDeleted: (ids: number[]) => void;
     upsertActivitiesLocally?: (records: Activity[]) => void;
     onTransferResolved?: (result: BudgetItemTransferResult) => void;
     onSelectIpo: (ipo: IPO) => void;
@@ -77,7 +77,7 @@ const getStatusBadge = (status: Activity['status']) => {
 }
 
 export const ActivitiesComponent: React.FC<ActivitiesProps> = ({
-    ipos, activities, setActivities, replaceActivities, upsertActivitiesLocally, onTransferResolved, onSelectIpo, onSelectActivity,
+    ipos, activities, setActivities, onActivitiesDeleted, upsertActivitiesLocally, onTransferResolved, onSelectIpo, onSelectActivity,
     onCreateActivity, uacsCodes, referenceActivities = [], forcedType,
     fundSources = [],
     externalFilters, onClearExternalFilters,
@@ -365,7 +365,7 @@ export const ActivitiesComponent: React.FC<ActivitiesProps> = ({
 
             if (supabase) {
                 try {
-                    if (!currentUser || !replaceActivities) throw new Error('Local synchronization is unavailable. Reload before deleting.');
+                    if (!currentUser || !onActivitiesDeleted) throw new Error('Local synchronization is unavailable. Reload before deleting.');
                     const deletedIds = new Set<number>();
                     const correlationId = deletableItems.map(item => requestFor(`delete:${item.id}`).correlationId).find(Boolean) || crypto.randomUUID();
                     deletableItems.forEach(item => { requestFor(`delete:${item.id}`).correlationId ||= correlationId; });
@@ -378,7 +378,7 @@ export const ActivitiesComponent: React.FC<ActivitiesProps> = ({
                             mutationRequests.current.delete(`delete:${item.id}`);
                         }
                     } finally {
-                        if (deletedIds.size) replaceActivities(activities.filter(item => !deletedIds.has(item.id)));
+                        if (deletedIds.size) onActivitiesDeleted(Array.from(deletedIds));
                     }
                 } catch (error: any) {
                     console.error("Error archiving/deleting:", error);
@@ -483,10 +483,10 @@ export const ActivitiesComponent: React.FC<ActivitiesProps> = ({
             if (!allowed) return;
             if (supabase) {
                 try {
-                    if (!currentUser || !replaceActivities) throw new Error('Local synchronization is unavailable. Reload before deleting.');
+                    if (!currentUser || !onActivitiesDeleted) throw new Error('Local synchronization is unavailable. Reload before deleting.');
                     await deleteDcfRecord({ entityType: 'activities', parentId: itemToDelete.id, base: itemToDelete, actor: currentUser,
                         source: 'activities-delete', reason: getLastOverrideReason?.() || '', request: requestFor(`delete:${itemToDelete.id}`) });
-                    replaceActivities(activities.filter(item => item.id !== itemToDelete.id));
+                    onActivitiesDeleted([itemToDelete.id]);
                 } catch (error: any) {
                     console.error("Error archiving/deleting activity:", error);
                     alert("Failed to delete activity: " + error.message);

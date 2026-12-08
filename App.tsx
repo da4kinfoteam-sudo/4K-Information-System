@@ -53,7 +53,7 @@ import { DcfPolicyProvider } from './contexts/DcfPolicyContext';
 import { useDcfPolicyGuard } from './hooks/useDcfPolicyGuard';
 import { DataScope, fetchMarketingDatabasePartners, getDataScopeKey, loadScopedAppData } from './lib/scopedDataFetch';
 import { buildAuthorizedDataScope, getDataScopeModule } from './lib/appDataScope';
-import { clearUserCache, getScopeCacheMeta, readScopedCache, updateCachedActivity, updateCachedIpos, updateCachedSubproject, updateCachedDcfVersion, writeScopedCache } from './lib/localScopedCache';
+import { clearUserCache, getScopeCacheMeta, readScopedCache, removeCachedActivities, updateCachedActivity, updateCachedIpos, updateCachedSubproject, updateCachedDcfVersion, writeScopedCache } from './lib/localScopedCache';
 import { activityIncludesIpo, getActivityIpoIds, reconcileActivityIpoLinks } from './lib/activityIpoLinks';
 import { normalizeStaffingExpenses } from './lib/staffingExpenseIdentity';
 import {
@@ -806,6 +806,28 @@ const AppContent: React.FC = () => {
         if (financial) handleConfirmedDcfFinancial('activities', updated, financial);
         else if (currentUser) void updateCachedActivity(currentUser.id, updated).catch(error => {
             console.error('Activity saved, but its local cache could not be updated:', error);
+        });
+    };
+
+    const handleActivitiesDeleted = (ids: number[]) => {
+        const deleted = new Set(ids.map(Number));
+        if (!deleted.size) return;
+        activitiesSync.setLocalData(previous => previous.filter(item => !deleted.has(Number(item.id))));
+        setSelectedActivity(previous => previous && deleted.has(Number(previous.id)) ? null : previous);
+        const keepFinancial = (row: { entity_type: string; parent_id: number }) => row.entity_type !== 'activity_expense' || !deleted.has(Number(row.parent_id));
+        const obligations = financialRowsRef.current.obligations.filter(keepFinancial);
+        const disbursements = financialRowsRef.current.disbursements.filter(keepFinancial);
+        financialRowsRef.current = { obligations, disbursements };
+        financialObligationsSync.replaceLocalData(obligations);
+        financialDisbursementsSync.replaceLocalData(disbursements);
+        for (const key of directRouteCacheRef.current.keys()) {
+            if (key.startsWith('activities:') && deleted.has(Number(key.split(':')[1]))) directRouteCacheRef.current.delete(key);
+        }
+        ipoLinkedDcfCacheRef.current.clear();
+        setIpoLinkedDcfState(null);
+        setActivityLinkRevision(value => value + 1);
+        if (currentUser) void removeCachedActivities(currentUser.id, ids).catch(error => {
+            console.error('Activity deleted, but its scoped local cache could not be cleared:', error);
         });
     };
 
@@ -1857,6 +1879,7 @@ const AppContent: React.FC = () => {
                             ipos={ipos} 
                             activities={visibleActivities}
                             setActivities={setActivities}
+                            onActivitiesDeleted={handleActivitiesDeleted}
                             upsertActivitiesLocally={activitiesSync.upsertLocalData}
                             onTransferResolved={result => syncResolvedTransferActuals('activity', result)}
                             onSelectIpo={handleSelectIpo}
@@ -1875,6 +1898,7 @@ const AppContent: React.FC = () => {
                             ipos={ipos} 
                             activities={visibleActivities}
                             setActivities={setActivities}
+                            onActivitiesDeleted={handleActivitiesDeleted}
                             upsertActivitiesLocally={activitiesSync.upsertLocalData}
                             onTransferResolved={result => syncResolvedTransferActuals('activity', result)}
                             onSelectIpo={handleSelectIpo}
@@ -1893,6 +1917,7 @@ const AppContent: React.FC = () => {
                             ipos={ipos} 
                             activities={visibleActivities}
                             setActivities={setActivities}
+                            onActivitiesDeleted={handleActivitiesDeleted}
                             upsertActivitiesLocally={activitiesSync.upsertLocalData}
                             onTransferResolved={result => syncResolvedTransferActuals('activity', result)}
                             onSelectIpo={handleSelectIpo}

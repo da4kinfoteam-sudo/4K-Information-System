@@ -1,8 +1,26 @@
 {
   "schemaVersion": 1,
   "product": "4kis",
-  "currentReleaseId": "ppt-reviewed-slides-calculation-fix",
+  "currentReleaseId": "activity-delete-local-sync-fix",
   "releases": [
+    {
+      "id": "activity-delete-local-sync-fix",
+      "version": "1.10.7",
+      "kind": "fix",
+      "title": "Activity deletion synchronization correction",
+      "releaseDate": "2026-12-09",
+      "pr": 117,
+      "sections": {
+        "Fixed": [
+          "Permitted Activity and Training deletions no longer fail because local synchronization is unavailable.",
+          "Single and bulk deletions update local lists and related cached data only after database confirmation, retaining unrelated records and unsuccessful deletions."
+        ],
+        "Improved": [
+          "Existing permissions, frozen-budget and supplemental-history safeguards, reported records and screen styling remain unchanged."
+        ],
+        "Affected Pages": ["Activities", "Trainings", "Other Activities", "System Information"]
+      }
+    },
     {
       "id": "ppt-reviewed-slides-calculation-fix",
       "version": "1.10.6",
