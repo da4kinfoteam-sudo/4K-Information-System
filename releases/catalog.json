@@ -9,7 +9,7 @@
       "kind": "fix",
       "title": "Activity deletion synchronization correction",
       "releaseDate": "2026-12-09",
-      "pr": null,
+      "pr": 117,
       "sections": {
         "Fixed": [
           "Permitted Activity and Training deletions no longer fail because local synchronization is unavailable.",
